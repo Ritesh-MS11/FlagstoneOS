@@ -6,6 +6,7 @@ import com.flagstoneos.api.dto.HandoverOverrideRequest;
 import com.flagstoneos.api.repository.ZoneHandoverRepository;
 import com.flagstoneos.api.service.HandoverService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -24,7 +25,7 @@ public class HandoverController {
 
     @GetMapping
     public List<ZoneHandover> getAllHandovers() {
-        return handoverRepository.findAll();
+        return handoverRepository.findAll(Sort.by(Sort.Direction.ASC, "id"));
     }
 
     @PostMapping("/{id}/approve")

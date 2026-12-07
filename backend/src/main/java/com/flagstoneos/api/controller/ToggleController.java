@@ -10,6 +10,7 @@ import com.flagstoneos.api.repository.AutomationToggleRepository;
 import com.flagstoneos.api.repository.GovernanceAuditRepository;
 import com.flagstoneos.api.repository.UserRepository;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Sort;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,7 +37,7 @@ public class ToggleController {
 
     @GetMapping
     public List<AutomationToggle> getAllToggles() {
-        return toggleRepository.findAll();
+        return toggleRepository.findAll(Sort.by(Sort.Direction.ASC, "toggleKey"));
     }
 
     @PatchMapping("/{key}")
@@ -48,6 +49,9 @@ public class ToggleController {
     ) {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorUserId));
+        if (!Boolean.TRUE.equals(actor.getActive())) {
+            throw new InsufficientAuthorityException("User account is inactive: " + actor.getFullName());
+        }
         if (actor.getAuthorityTier() < 4) {
             throw new InsufficientAuthorityException("Authority Tier 4+ required to modify automation toggles");
         }

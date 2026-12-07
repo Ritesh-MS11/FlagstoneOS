@@ -43,7 +43,7 @@ public class HandoverService {
         this.auditRepository = auditRepository;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = GateBlockedException.class)
     public ZoneHandover approveHandover(Long handoverId, Long actorUserId, String proofNotes) {
         User actor = loadActor(actorUserId, 3);
         ZoneHandover handover = loadHandover(handoverId);
@@ -98,7 +98,7 @@ public class HandoverService {
 
         LocalDate today = LocalDate.now();
         handover.setActualHandoverDate(today);
-        applyDelayAttribution(handover, today, true, request.waiveDelay());
+        applyDelayAttribution(handover, today, isToggleEnabled("E1_AUTO_DELAY_ATTRIBUTION"), request.waiveDelay());
 
         handover.setStatus("OVERRIDDEN");
         handover.setApprovedBy(actor.getId());
@@ -113,6 +113,9 @@ public class HandoverService {
     private User loadActor(Long actorUserId, int minTier) {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorUserId));
+        if (!Boolean.TRUE.equals(actor.getActive())) {
+            throw new InsufficientAuthorityException("User account is inactive: " + actor.getFullName());
+        }
         if (actor.getAuthorityTier() < minTier) {
             throw new InsufficientAuthorityException(
                     "Authority Tier " + minTier + "+ required; user " + actor.getFullName() + " is Tier " + actor.getAuthorityTier()
