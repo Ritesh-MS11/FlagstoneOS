@@ -46,8 +46,8 @@ public class ActionItemService {
     public ActionItem createActionItem(Long meetingId, CreateActionItemRequest req, Long actorUserId) {
         User actor = loadActor(actorUserId, 1);
         Meeting meeting = meetingService.loadAndSyncMeeting(meetingId);
-        if ("LOCKED".equals(meeting.getStatus())) {
-            throw new MeetingLockedException("Cannot add action items to LOCKED meeting " + meeting.getMeetingCode());
+        if (!"DRAFT".equals(meeting.getStatus())) {
+            throw new MeetingLockedException("Cannot add action items to meeting with status " + meeting.getStatus());
         }
 
         Zone zone = null;
@@ -166,6 +166,9 @@ public class ActionItemService {
     private User loadActor(Long actorUserId, int minTier) {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorUserId));
+        if (!Boolean.TRUE.equals(actor.getActive())) {
+            throw new InsufficientAuthorityException("User account is inactive: " + actor.getFullName());
+        }
         if (actor.getAuthorityTier() < minTier) {
             throw new InsufficientAuthorityException(
                     "Authority Tier " + minTier + "+ required; user " + actor.getFullName() + " is Tier " + actor.getAuthorityTier()

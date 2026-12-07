@@ -86,6 +86,9 @@ public class MeetingService {
             if ("CLOSED".equals(item.getStatus()) || "VOID".equals(item.getStatus())) {
                 continue;
             }
+            if (meeting.getId().equals(item.getCurrentMeetingId())) {
+                continue;
+            }
             item.setCurrentMeetingId(meeting.getId());
             item.setCarryCount(item.getCarryCount() + 1);
             item.setUpdatedAt(now);
@@ -108,6 +111,7 @@ public class MeetingService {
         if (isToggleEnabled("E2_LOCK_GRACE_WINDOW")) {
             meeting.setStatus("GRACE_WINDOW");
             meeting.setGraceExpiresAt(OffsetDateTime.now().plusMinutes(5));
+            meeting.setLockedBy(actor.getId());
             Meeting saved = meetingRepository.save(meeting);
             recordAudit(actor, "MEETING", saved.getId(), "MEETING_GRACE_WINDOW_STARTED", "5-minute grace window started");
             return saved;
@@ -129,6 +133,7 @@ public class MeetingService {
 
         meeting.setStatus("DRAFT");
         meeting.setGraceExpiresAt(null);
+        meeting.setLockedBy(null);
         Meeting saved = meetingRepository.save(meeting);
         recordAudit(actor, "MEETING", saved.getId(), "MEETING_LOCK_ABORTED", "Grace window aborted back to DRAFT");
         return saved;
@@ -175,6 +180,9 @@ public class MeetingService {
     private User loadActor(Long actorUserId, int minTier) {
         User actor = userRepository.findById(actorUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + actorUserId));
+        if (!Boolean.TRUE.equals(actor.getActive())) {
+            throw new InsufficientAuthorityException("User account is inactive: " + actor.getFullName());
+        }
         if (actor.getAuthorityTier() < minTier) {
             throw new InsufficientAuthorityException(
                     "Authority Tier " + minTier + "+ required; user " + actor.getFullName() + " is Tier " + actor.getAuthorityTier()
