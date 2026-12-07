@@ -8,5 +8,6 @@ import java.util.Optional;
 
 public interface MeetingRepository extends JpaRepository<Meeting, Long> {
     Optional<Meeting> findTopByOrderByIdDesc();
+    Optional<Meeting> findTopByStatusOrderByIdDesc(String status);
     List<Meeting> findAllByOrderByMeetingDateDescIdDesc();
 }

@@ -142,6 +142,9 @@ public class CommissioningService {
                 .orElseThrow(() -> new ResourceNotFoundException("Test pack not found: " + testId));
 
         String severity = req.severity().trim().toUpperCase(Locale.ROOT);
+        if (!List.of("MINOR", "MAJOR", "CRITICAL").contains(severity)) {
+            throw new IllegalStateException("Severity must be MINOR, MAJOR, or CRITICAL");
+        }
         TcSnag snag = new TcSnag();
         snag.setTestPackId(test.getId());
         snag.setZoneId(test.getZoneId());
@@ -153,19 +156,29 @@ public class CommissioningService {
         TcSnag saved = snagRepository.save(snag);
 
         if ("CRITICAL".equals(severity) && isToggleEnabled("E3_AUTO_SNAG_ESCALATION")) {
-            meetingRepository.findTopByOrderByIdDesc().ifPresent(latestMeeting -> {
-                CreateActionItemRequest actionReq = new CreateActionItemRequest(
-                        test.getZoneId(),
-                        "[CRITICAL SNAG] " + test.getTestCode(),
-                        req.description(),
-                        actor.getId(),
-                        LocalDate.now().plusDays(2),
-                        true
-                );
-                ActionItem escalated = actionItemService.createActionItem(latestMeeting.getId(), actionReq, actor.getId());
-                saved.setEscalatedActionId(escalated.getId());
-                snagRepository.save(saved);
-            });
+            Meeting targetMeeting = meetingRepository.findTopByStatusOrderByIdDesc("DRAFT")
+                    .orElseGet(() -> {
+                        Meeting esc = new Meeting();
+                        esc.setMeetingCode("ESC-" + LocalDate.now() + "-" + saved.getId());
+                        esc.setTitle("Auto-Escalated Critical Snag Log");
+                        esc.setMeetingDate(LocalDate.now());
+                        esc.setStatus("DRAFT");
+                        esc.setCreatedBy(actor.getId());
+                        esc.setCreatedAt(OffsetDateTime.now());
+                        return meetingRepository.save(esc);
+                    });
+
+            CreateActionItemRequest actionReq = new CreateActionItemRequest(
+                    test.getZoneId(),
+                    "[CRITICAL SNAG] " + test.getTestCode(),
+                    req.description(),
+                    actor.getId(),
+                    LocalDate.now().plusDays(2),
+                    true
+            );
+            ActionItem escalated = actionItemService.createActionItem(targetMeeting.getId(), actionReq, actor.getId());
+            saved.setEscalatedActionId(escalated.getId());
+            snagRepository.save(saved);
         }
 
         recordAudit(actor, "TC_SNAG", saved.getId(), "SNAG_LOGGED", severity + ": " + req.description());

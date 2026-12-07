@@ -123,13 +123,29 @@ public class WorkPermitService {
         return saved;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = PermitConflictException.class)
     public WorkPermit activatePermit(Long permitId, Long actorUserId) {
         User actor = loadActor(actorUserId, 3);
         WorkPermit permit = loadPermit(permitId);
         if (!"APPROVED".equals(permit.getStatus())) {
             throw new IllegalStateException("Permit " + permit.getPermitCode() + " must be APPROVED to activate");
         }
+
+        boolean wasOverridden = permit.getConflictReason() != null
+                && permit.getConflictReason().startsWith("OVERRIDDEN:");
+
+        if (isToggleEnabled("E4_AUTO_HAZARD_CONFLICT") && !wasOverridden) {
+            Zone zone = zoneRepository.findById(permit.getZoneId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Zone not found: " + permit.getZoneId()));
+            if ("ENERGIZED".equals(zone.getHazardState()) || "LOCKED_OUT".equals(zone.getHazardState())) {
+                String reason = "Cannot activate: Zone " + zone.getZoneCode() + " is currently " + zone.getHazardState();
+                permit.setStatus("CONFLICT_BLOCKED");
+                permit.setConflictReason(reason);
+                permitRepository.save(permit);
+                throw new PermitConflictException(reason);
+            }
+        }
+
         permit.setStatus("ACTIVE");
         WorkPermit saved = permitRepository.save(permit);
         recordAudit(actor, saved.getId(), "PERMIT_ACTIVATED", "Activated " + saved.getPermitCode());
