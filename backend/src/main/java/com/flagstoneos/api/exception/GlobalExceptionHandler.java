@@ -23,7 +23,7 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
-    @ExceptionHandler({GateBlockedException.class, IllegalStateException.class})
+    @ExceptionHandler({GateBlockedException.class, IllegalStateException.class, MeetingLockedException.class})
     public ResponseEntity<ApiErrorResponse> handleConflict(RuntimeException ex) {
         return buildResponse(HttpStatus.CONFLICT, ex.getMessage());
     }
