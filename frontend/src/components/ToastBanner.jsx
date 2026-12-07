@@ -1,6 +1,13 @@
+import { useEffect } from 'react';
 import { AlertOctagon, CheckCircle2, X } from 'lucide-react';
 
 export default function ToastBanner({ toast, onDismiss }) {
+  useEffect(() => {
+    if (!toast || toast.type === 'error') return;
+    const timer = setTimeout(onDismiss, 5000);
+    return () => clearTimeout(timer);
+  }, [toast, onDismiss]);
+
   if (!toast) return null;
 
   const isError = toast.type === 'error';
