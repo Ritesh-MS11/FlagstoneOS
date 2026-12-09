@@ -38,6 +38,32 @@ public class TcTestPack {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    @Column(name = "discipline", nullable = false, length = 40)
+    private String discipline = "SYSTEMS";
+
+    @Column(name = "sequence_order", nullable = false)
+    private Integer sequenceOrder = 1;
+
+    @Column(name = "witness_name", length = 120)
+    private String witnessName;
+
+    @Column(name = "witness_org", length = 120)
+    private String witnessOrg;
+
+    @Column(name = "test_notes", columnDefinition = "TEXT")
+    private String testNotes;
+
+    @Column(name = "retest_count", nullable = false)
+    private Integer retestCount = 0;
+
+    @Column(name = "updated_at", nullable = false)
+    private OffsetDateTime updatedAt = OffsetDateTime.now();
+
+    @PreUpdate
+    public void onUpdate() {
+        this.updatedAt = OffsetDateTime.now();
+    }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -67,4 +93,25 @@ public class TcTestPack {
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getDiscipline() { return discipline; }
+    public void setDiscipline(String discipline) { this.discipline = discipline; }
+
+    public Integer getSequenceOrder() { return sequenceOrder; }
+    public void setSequenceOrder(Integer sequenceOrder) { this.sequenceOrder = sequenceOrder; }
+
+    public String getWitnessName() { return witnessName; }
+    public void setWitnessName(String witnessName) { this.witnessName = witnessName; }
+
+    public String getWitnessOrg() { return witnessOrg; }
+    public void setWitnessOrg(String witnessOrg) { this.witnessOrg = witnessOrg; }
+
+    public String getTestNotes() { return testNotes; }
+    public void setTestNotes(String testNotes) { this.testNotes = testNotes; }
+
+    public Integer getRetestCount() { return retestCount; }
+    public void setRetestCount(Integer retestCount) { this.retestCount = retestCount; }
+
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

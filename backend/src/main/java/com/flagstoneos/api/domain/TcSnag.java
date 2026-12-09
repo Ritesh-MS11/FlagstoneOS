@@ -35,6 +35,21 @@ public class TcSnag {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    @Column(name = "rectification_notes", columnDefinition = "TEXT")
+    private String rectificationNotes;
+
+    @Column(name = "rectified_by")
+    private Long rectifiedBy;
+
+    @Column(name = "rectified_at")
+    private OffsetDateTime rectifiedAt;
+
+    @Column(name = "closed_by")
+    private Long closedBy;
+
+    @Column(name = "closed_at")
+    private OffsetDateTime closedAt;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -61,4 +76,19 @@ public class TcSnag {
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getRectificationNotes() { return rectificationNotes; }
+    public void setRectificationNotes(String rectificationNotes) { this.rectificationNotes = rectificationNotes; }
+
+    public Long getRectifiedBy() { return rectifiedBy; }
+    public void setRectifiedBy(Long rectifiedBy) { this.rectifiedBy = rectifiedBy; }
+
+    public OffsetDateTime getRectifiedAt() { return rectifiedAt; }
+    public void setRectifiedAt(OffsetDateTime rectifiedAt) { this.rectifiedAt = rectifiedAt; }
+
+    public Long getClosedBy() { return closedBy; }
+    public void setClosedBy(Long closedBy) { this.closedBy = closedBy; }
+
+    public OffsetDateTime getClosedAt() { return closedAt; }
+    public void setClosedAt(OffsetDateTime closedAt) { this.closedAt = closedAt; }
 }

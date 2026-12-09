@@ -7,4 +7,5 @@ import java.util.List;
 public interface TcTestPackRepository extends JpaRepository<TcTestPack, Long> {
     List<TcTestPack> findByPrerequisiteTestId(Long prerequisiteTestId);
     List<TcTestPack> findByZoneIdAndTriggersEnergizedTrueAndStatus(Long zoneId, String status);
+    boolean existsByTestCode(String testCode);
 }
