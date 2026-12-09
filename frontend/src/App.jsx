@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from './api/client';
 import TopBar from './components/TopBar';
 import ToastBanner from './components/ToastBanner';
+import OverviewPanel from './components/OverviewPanel';
 import HandoverPanel from './components/HandoverPanel';
 import MeetingPanel from './components/MeetingPanel';
 import CommissioningPanel from './components/CommissioningPanel';
@@ -9,6 +10,7 @@ import PermitPanel from './components/PermitPanel';
 import GovernancePanel from './components/GovernancePanel';
 
 const TABS = [
+  { id: 'overview', label: 'Executive Overview' },
   { id: 'handovers', label: 'Engine 1: Room Handovers' },
   { id: 'meetings', label: 'Engine 2: Live MoM' },
   { id: 'commissioning', label: 'Engine 3: T&C Domino' },
@@ -17,7 +19,7 @@ const TABS = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('handovers');
+  const [activeTab, setActiveTab] = useState('overview');
   const [activeUserId, setActiveUserId] = useState(3);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
@@ -90,6 +92,16 @@ export default function App() {
       </nav>
 
       <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
+        {activeTab === 'overview' && (
+          <OverviewPanel
+            zones={zones}
+            handovers={handovers}
+            meetings={meetings}
+            tests={tests}
+            permits={permits}
+            onNavigate={setActiveTab}
+          />
+        )}
         {activeTab === 'handovers' && (
           <HandoverPanel
             handovers={handovers}
