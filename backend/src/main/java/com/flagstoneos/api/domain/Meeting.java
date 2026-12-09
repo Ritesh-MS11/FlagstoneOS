@@ -39,6 +39,18 @@ public class Meeting {
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    @Column(name = "meeting_type", nullable = false, length = 40)
+    private String meetingType = "WEEKLY_PROGRESS";
+
+    @Column(name = "location", nullable = false, length = 120)
+    private String location = "Site Control Room";
+
+    @Column(name = "chairperson", nullable = false, length = 120)
+    private String chairperson = "Project Lead";
+
+    @Column(name = "attendees_summary", columnDefinition = "TEXT")
+    private String attendeesSummary;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -68,4 +80,16 @@ public class Meeting {
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getMeetingType() { return meetingType; }
+    public void setMeetingType(String meetingType) { this.meetingType = meetingType; }
+
+    public String getLocation() { return location; }
+    public void setLocation(String location) { this.location = location; }
+
+    public String getChairperson() { return chairperson; }
+    public void setChairperson(String chairperson) { this.chairperson = chairperson; }
+
+    public String getAttendeesSummary() { return attendeesSummary; }
+    public void setAttendeesSummary(String attendeesSummary) { this.attendeesSummary = attendeesSummary; }
 }

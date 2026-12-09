@@ -17,7 +17,7 @@ import java.util.Optional;
 @Service
 public class MeetingService {
 
-    private static final List<String> OPEN_STATUSES = List.of("OPEN", "PENDING_VERIFICATION");
+    private static final List<String> OPEN_STATUSES = List.of("OPEN", "IN_PROGRESS", "PENDING_VERIFICATION");
 
     private final MeetingRepository meetingRepository;
     private final ActionItemRepository actionItemRepository;
@@ -49,6 +49,13 @@ public class MeetingService {
         meeting.setTitle(req.title());
         meeting.setMeetingDate(req.meetingDate());
         meeting.setStatus("DRAFT");
+        meeting.setMeetingType(req.meetingType() != null && !req.meetingType().isBlank()
+                ? req.meetingType().trim().toUpperCase() : "WEEKLY_PROGRESS");
+        meeting.setLocation(req.location() != null && !req.location().isBlank()
+                ? req.location().trim() : "Site Control Room");
+        meeting.setChairperson(req.chairperson() != null && !req.chairperson().isBlank()
+                ? req.chairperson().trim() : actor.getFullName());
+        meeting.setAttendeesSummary(req.attendeesSummary());
         meeting.setCreatedBy(actor.getId());
         meeting.setCreatedAt(OffsetDateTime.now());
         Meeting saved = meetingRepository.save(meeting);
@@ -208,5 +215,33 @@ public class MeetingService {
         audit.setJustification(justification);
         audit.setCreatedAt(OffsetDateTime.now());
         auditRepository.save(audit);
+    }
+
+    public String buildOfficialCsv(Meeting meeting, List<com.flagstoneos.api.dto.ActionItemDetailDto> actions) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Ref ID,Agenda Ref,Discipline,Zone / Location,Discussion Point,Action Required,Responsible Org,Action Owner,Date Raised,Target Date,Priority,Carry Count,Status,Remarks\n");
+        for (var a : actions) {
+            sb.append(csv(a.persistentCode())).append(',')
+              .append(csv(a.agendaRef())).append(',')
+              .append(csv(a.discipline())).append(',')
+              .append(csv(a.zoneCode() != null ? a.zoneCode() + " (" + a.locationRef() + ")" : a.locationRef())).append(',')
+              .append(csv(a.title())).append(',')
+              .append(csv(a.description())).append(',')
+              .append(csv(a.responsibleOrg())).append(',')
+              .append(csv(a.actionOwnerName())).append(',')
+              .append(csv(a.raisedDate() != null ? a.raisedDate().toString() : "")).append(',')
+              .append(csv(a.dueDate() != null ? a.dueDate().toString() : "")).append(',')
+              .append(csv(a.priority())).append(',')
+              .append(a.carryCount() != null ? a.carryCount() : 0).append(',')
+              .append(csv(a.status())).append(',')
+              .append(csv(a.proofNotes())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String csv(String value) {
+        if (value == null) return "";
+        String escaped = value.replace("\"", "\"\"");
+        return "\"" + escaped + "\"";
     }
 }

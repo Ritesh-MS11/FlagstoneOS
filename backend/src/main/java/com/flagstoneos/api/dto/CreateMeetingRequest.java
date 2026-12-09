@@ -10,6 +10,9 @@ public record CreateMeetingRequest(
         @NotBlank(message = "title is required")
         String title,
         @NotNull(message = "meetingDate is required")
-        LocalDate meetingDate
-) {
-}
+        LocalDate meetingDate,
+        String meetingType,
+        String location,
+        String chairperson,
+        String attendeesSummary
+) {}

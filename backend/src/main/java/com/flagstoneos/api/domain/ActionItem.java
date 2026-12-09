@@ -57,6 +57,27 @@ public class ActionItem {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt = OffsetDateTime.now();
 
+    @Column(name = "agenda_ref", nullable = false, length = 40)
+    private String agendaRef = "1.1";
+
+    @Column(name = "discipline", nullable = false, length = 40)
+    private String discipline = "GENERAL";
+
+    @Column(name = "location_ref", length = 120)
+    private String locationRef;
+
+    @Column(name = "responsible_org", nullable = false, length = 120)
+    private String responsibleOrg = "PMC Supervision";
+
+    @Column(name = "action_owner_name", length = 120)
+    private String actionOwnerName;
+
+    @Column(name = "raised_date", nullable = false)
+    private LocalDate raisedDate = LocalDate.now();
+
+    @Column(name = "priority", nullable = false, length = 20)
+    private String priority = "MEDIUM";
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -104,4 +125,25 @@ public class ActionItem {
 
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public String getAgendaRef() { return agendaRef; }
+    public void setAgendaRef(String agendaRef) { this.agendaRef = agendaRef; }
+
+    public String getDiscipline() { return discipline; }
+    public void setDiscipline(String discipline) { this.discipline = discipline; }
+
+    public String getLocationRef() { return locationRef; }
+    public void setLocationRef(String locationRef) { this.locationRef = locationRef; }
+
+    public String getResponsibleOrg() { return responsibleOrg; }
+    public void setResponsibleOrg(String responsibleOrg) { this.responsibleOrg = responsibleOrg; }
+
+    public String getActionOwnerName() { return actionOwnerName; }
+    public void setActionOwnerName(String actionOwnerName) { this.actionOwnerName = actionOwnerName; }
+
+    public LocalDate getRaisedDate() { return raisedDate; }
+    public void setRaisedDate(LocalDate raisedDate) { this.raisedDate = raisedDate; }
+
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
 }

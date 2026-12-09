@@ -1,7 +1,8 @@
 package com.flagstoneos.api.controller;
 
-import com.flagstoneos.api.domain.ActionItem;
+import com.flagstoneos.api.dto.ActionItemDetailDto;
 import com.flagstoneos.api.dto.CloseActionRequest;
+import com.flagstoneos.api.dto.UpdateActionItemRequest;
 import com.flagstoneos.api.dto.VoidActionRequest;
 import com.flagstoneos.api.service.ActionItemService;
 import jakarta.validation.Valid;
@@ -17,8 +18,17 @@ public class ActionItemController {
         this.actionItemService = actionItemService;
     }
 
+    @PatchMapping("/{id}")
+    public ActionItemDetailDto updateActionItem(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long actorUserId,
+            @Valid @RequestBody UpdateActionItemRequest request
+    ) {
+        return actionItemService.updateActionItem(id, request, actorUserId);
+    }
+
     @PatchMapping("/{id}/close")
-    public ActionItem closeActionItem(
+    public ActionItemDetailDto closeActionItem(
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long actorUserId,
             @RequestBody(required = false) CloseActionRequest request
@@ -27,7 +37,7 @@ public class ActionItemController {
     }
 
     @PatchMapping("/{id}/void")
-    public ActionItem voidActionItem(
+    public ActionItemDetailDto voidActionItem(
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long actorUserId,
             @Valid @RequestBody VoidActionRequest request

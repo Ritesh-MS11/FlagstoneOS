@@ -2,14 +2,14 @@ package com.flagstoneos.api.controller;
 
 import com.flagstoneos.api.domain.ActionItem;
 import com.flagstoneos.api.domain.Meeting;
-import com.flagstoneos.api.dto.CreateActionItemRequest;
-import com.flagstoneos.api.dto.CreateMeetingRequest;
-import com.flagstoneos.api.dto.ImportActionsRequest;
-import com.flagstoneos.api.repository.ActionItemRepository;
+import com.flagstoneos.api.dto.*;
 import com.flagstoneos.api.repository.MeetingRepository;
 import com.flagstoneos.api.service.ActionItemService;
 import com.flagstoneos.api.service.MeetingService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,18 +19,15 @@ import java.util.List;
 public class MeetingController {
 
     private final MeetingRepository meetingRepository;
-    private final ActionItemRepository actionItemRepository;
     private final MeetingService meetingService;
     private final ActionItemService actionItemService;
 
     public MeetingController(
             MeetingRepository meetingRepository,
-            ActionItemRepository actionItemRepository,
             MeetingService meetingService,
             ActionItemService actionItemService
     ) {
         this.meetingRepository = meetingRepository;
-        this.actionItemRepository = actionItemRepository;
         this.meetingService = meetingService;
         this.actionItemService = actionItemService;
     }
@@ -49,27 +46,53 @@ public class MeetingController {
     }
 
     @GetMapping("/{id}/actions")
-    public List<ActionItem> getMeetingActions(@PathVariable Long id) {
-        meetingService.loadAndSyncMeeting(id);
-        return actionItemRepository.findByCurrentMeetingIdOrderByIdAsc(id);
+    public List<ActionItemDetailDto> getMeetingActions(@PathVariable Long id) {
+        return actionItemService.getMeetingActionDetails(id);
+    }
+
+    @GetMapping("/{id}/actions/carryable")
+    public List<ActionItemDetailDto> getCarryableActions(@PathVariable Long id) {
+        return actionItemService.getCarryableOpenActions(id);
     }
 
     @PostMapping("/{id}/actions")
-    public ActionItem createActionItem(
+    public ActionItemDetailDto createActionItem(
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long actorUserId,
             @Valid @RequestBody CreateActionItemRequest request
     ) {
-        return actionItemService.createActionItem(id, request, actorUserId);
+        return actionItemService.createActionItemDetail(id, request, actorUserId);
+    }
+
+    @PostMapping("/{id}/actions/bulk-import")
+    public List<ActionItemDetailDto> bulkImportActions(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long actorUserId,
+            @Valid @RequestBody BulkImportActionsRequest request
+    ) {
+        return actionItemService.bulkImportActionItems(id, request, actorUserId);
     }
 
     @PostMapping("/{id}/import-actions")
-    public List<ActionItem> importActions(
+    public List<ActionItemDetailDto> importActions(
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long actorUserId,
             @Valid @RequestBody ImportActionsRequest request
     ) {
-        return meetingService.importActions(id, request, actorUserId);
+        List<ActionItem> imported = meetingService.importActions(id, request, actorUserId);
+        return actionItemService.toDetailDtos(imported);
+    }
+
+    @GetMapping("/{id}/export/csv")
+    public ResponseEntity<String> exportMeetingCsv(@PathVariable Long id) {
+        Meeting meeting = meetingService.loadAndSyncMeeting(id);
+        List<ActionItemDetailDto> actions = actionItemService.getMeetingActionDetails(id);
+        String csv = meetingService.buildOfficialCsv(meeting, actions);
+        String filename = meeting.getMeetingCode().replaceAll("[^A-Za-z0-9_-]", "_") + "_MoM.csv";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))
+                .body(csv);
     }
 
     @PostMapping("/{id}/lock")

@@ -8,6 +8,7 @@ import java.util.List;
 public interface ActionItemRepository extends JpaRepository<ActionItem, Long> {
     List<ActionItem> findByCurrentMeetingIdOrderByIdAsc(Long meetingId);
     List<ActionItem> findByCurrentMeetingIdAndStatusIn(Long meetingId, List<String> statuses);
+    List<ActionItem> findByStatusInAndCurrentMeetingIdNotOrderByDueDateAsc(List<String> statuses, Long excludeMeetingId);
     List<ActionItem> findByZoneIdAndIsGateBlockerTrueAndStatusIn(Long zoneId, List<String> statuses);
     long countByPersistentCodeStartingWith(String prefix);
     boolean existsByPersistentCode(String persistentCode);
