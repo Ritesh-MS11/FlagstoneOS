@@ -74,12 +74,6 @@ public class ActionItemService {
 
         ActionItem saved = actionItemRepository.save(item);
 
-        if (req.isGateBlocker() && zone != null && isToggleEnabled("E1_AUTO_GATE_LOCK")) {
-            zone.setHandoverStatus("BLOCKED");
-            zone.setUpdatedAt(now);
-            zoneRepository.save(zone);
-        }
-
         recordAudit(actor, "ACTION_ITEM", saved.getId(), "ACTION_CREATED",
                 "Created " + saved.getPersistentCode() + (req.isGateBlocker() ? " [GATE BLOCKER]" : ""));
         return saved;
@@ -104,7 +98,6 @@ public class ActionItemService {
         item.setUpdatedAt(now);
         ActionItem saved = actionItemRepository.save(item);
 
-        syncUnblockZoneIfNeeded(saved, now);
         recordAudit(actor, "ACTION_ITEM", saved.getId(), "ACTION_CLOSED",
                 req != null ? req.proofNotes() : "Closed");
         return saved;
@@ -125,7 +118,6 @@ public class ActionItemService {
         item.setUpdatedAt(now);
         ActionItem saved = actionItemRepository.save(item);
 
-        syncUnblockZoneIfNeeded(saved, now);
         recordAudit(actor, "ACTION_ITEM", saved.getId(), "ACTION_VOIDED", req.justification());
         return saved;
     }
@@ -143,24 +135,6 @@ public class ActionItemService {
             candidate = String.format("%s%03d", prefix, seq);
         }
         return candidate;
-    }
-
-    private void syncUnblockZoneIfNeeded(ActionItem item, OffsetDateTime now) {
-        if (!Boolean.TRUE.equals(item.getIsGateBlocker()) || item.getZoneId() == null) {
-            return;
-        }
-        List<ActionItem> remaining = actionItemRepository.findByZoneIdAndIsGateBlockerTrueAndStatusIn(
-                item.getZoneId(), ACTIVE_BLOCKER_STATUSES
-        );
-        if (remaining.isEmpty()) {
-            zoneRepository.findById(item.getZoneId()).ifPresent(zone -> {
-                if ("BLOCKED".equals(zone.getHandoverStatus())) {
-                    zone.setHandoverStatus("READY");
-                    zone.setUpdatedAt(now);
-                    zoneRepository.save(zone);
-                }
-            });
-        }
     }
 
     private User loadActor(Long actorUserId, int minTier) {

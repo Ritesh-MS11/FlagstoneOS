@@ -20,6 +20,15 @@ public class Zone {
     @Column(name = "corridor_section", nullable = false, length = 100)
     private String corridorSection;
 
+    @Column(name = "level_name", nullable = false, length = 60)
+    private String levelName = "B2 - Concourse";
+
+    @Column(name = "room_no", nullable = false, length = 40)
+    private String roomNo = "RM-001";
+
+    @Column(name = "grid_no", nullable = false, length = 40)
+    private String gridNo = "G-01";
+
     @Column(name = "current_custody_discipline", nullable = false, length = 30)
     private String currentCustodyDiscipline = "CIVIL";
 
@@ -48,6 +57,15 @@ public class Zone {
 
     public String getCorridorSection() { return corridorSection; }
     public void setCorridorSection(String corridorSection) { this.corridorSection = corridorSection; }
+
+    public String getLevelName() { return levelName; }
+    public void setLevelName(String levelName) { this.levelName = levelName; }
+
+    public String getRoomNo() { return roomNo; }
+    public void setRoomNo(String roomNo) { this.roomNo = roomNo; }
+
+    public String getGridNo() { return gridNo; }
+    public void setGridNo(String gridNo) { this.gridNo = gridNo; }
 
     public String getCurrentCustodyDiscipline() { return currentCustodyDiscipline; }
     public void setCurrentCustodyDiscipline(String currentCustodyDiscipline) { this.currentCustodyDiscipline = currentCustodyDiscipline; }
