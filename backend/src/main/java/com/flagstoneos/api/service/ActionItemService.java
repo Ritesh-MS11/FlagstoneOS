@@ -12,18 +12,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.List;
 
 @Service
 public class ActionItemService {
-
-    private static final List<String> ACTIVE_BLOCKER_STATUSES = List.of("OPEN", "PENDING_VERIFICATION");
 
     private final ActionItemRepository actionItemRepository;
     private final MeetingService meetingService;
     private final ZoneRepository zoneRepository;
     private final UserRepository userRepository;
-    private final AutomationToggleRepository toggleRepository;
     private final GovernanceAuditRepository auditRepository;
 
     public ActionItemService(
@@ -31,14 +27,12 @@ public class ActionItemService {
             MeetingService meetingService,
             ZoneRepository zoneRepository,
             UserRepository userRepository,
-            AutomationToggleRepository toggleRepository,
             GovernanceAuditRepository auditRepository
     ) {
         this.actionItemRepository = actionItemRepository;
         this.meetingService = meetingService;
         this.zoneRepository = zoneRepository;
         this.userRepository = userRepository;
-        this.toggleRepository = toggleRepository;
         this.auditRepository = auditRepository;
     }
 
@@ -149,12 +143,6 @@ public class ActionItemService {
             );
         }
         return actor;
-    }
-
-    private boolean isToggleEnabled(String key) {
-        return toggleRepository.findById(key)
-                .map(AutomationToggle::getIsEnabled)
-                .orElse(true);
     }
 
     private void recordAudit(User actor, String entityType, Long entityId, String actionType, String justification) {
