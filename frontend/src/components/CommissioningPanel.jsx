@@ -1,747 +1,1127 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Play,
-  CheckCircle2,
-  XCircle,
-  Zap,
   AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
   Lock,
   Plus,
-  X,
-  RotateCcw,
-  CheckSquare,
-  Square,
-  ChevronRight,
-  Wrench,
+  RefreshCw,
+  Search,
+  ShieldAlert,
   ShieldCheck,
+  Trash2,
+  X,
+  Zap,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
 
-const DISCIPLINES = ['MEP', 'TVS', 'VAC', 'SYSTEMS', 'E&M', 'CIVIL', 'FIRE'];
+const DISCIPLINES = ['MEP', 'TVS', 'SYSTEMS', 'CIVIL', 'TRACK', 'SIGNALLING'];
 
-function statusBadge(status) {
-  switch (status) {
-    case 'PASSED':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'FAILED':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'IN_PROGRESS':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    case 'READY':
-      return 'bg-amber-50 text-amber-800 border-amber-200';
-    default:
-      return 'bg-slate-100 text-slate-500 border-slate-200';
+const TEST_STAGES = [
+  'Pre-Commissioning',
+  'SAT (Site Acceptance Test)',
+  'Interlock & Integration',
+  'HV Energization',
+];
+
+const CHECKLIST_TEMPLATES = {
+  'MEP Pump Run': [
+    { description: 'Test instrument calibration certificate verified', mandatory: true },
+    { description: 'Pump impeller rotation direction verified', mandatory: true },
+    { description: 'Vibration amplitude within tolerance < 2.5 mm/s', mandatory: true },
+    { description: 'Dry-run protection interlock trip verified', mandatory: true },
+  ],
+  'HV Energization (25kV)': [
+    { description: 'Insulation resistance (Megger) test passed > 1000 MΩ', mandatory: true },
+    { description: 'Area safety clearance, barricading & earthing confirmed', mandatory: true },
+    { description: 'Protection relay trip & SCADA breaker feedback verified', mandatory: true },
+    { description: 'Chief Electrical Inspector / PMC Witness sign-off obtained', mandatory: true },
+  ],
+  'TVS Smoke Extraction': [
+    { description: 'Smoke damper actuator stroke test (0–90 deg) verified', mandatory: true },
+    { description: 'Fire alarm panel (FACP) trip signal interlock confirmed', mandatory: true },
+    { description: 'Airflow velocity & extraction rate within design spec', mandatory: true },
+  ],
+};
+
+function getEffectiveStatus(test, allTests) {
+  const raw = (test.status || 'LOCKED').toUpperCase();
+  const openSnags = (test.snags || []).filter((s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED');
+  const hasCriticalSnag = openSnags.some((s) => (s.severity || '').toUpperCase() === 'CRITICAL');
+
+  if (hasCriticalSnag || raw === 'FAILED' || raw === 'BLOCKED') return 'BLOCKED';
+
+  if (test.prerequisiteTestId) {
+    const prereq = allTests.find((t) => String(t.id) === String(test.prerequisiteTestId));
+    if (prereq && (prereq.status || '').toUpperCase() !== 'PASSED') {
+      return 'LOCKED';
+    }
   }
+
+  if (raw === 'PASSED') return 'PASSED';
+  return 'TESTING';
 }
 
-function snagBadge(severity) {
-  switch (severity) {
-    case 'CRITICAL':
-      return 'bg-rose-100 text-rose-800 border-rose-300';
-    case 'MAJOR':
-      return 'bg-amber-100 text-amber-800 border-amber-300';
-    default:
-      return 'bg-slate-100 text-slate-600 border-slate-200';
-  }
+function getChecklistStats(test) {
+  const items = test.checklistItems || test.checklist || [];
+  const mandatory = items.filter((i) => i.isMandatory !== false && i.mandatory !== false);
+  const mandatoryDone = mandatory.filter((i) => i.isVerified || i.completed || i.isCompleted || i.checked).length;
+  const totalDone = items.filter((i) => i.isVerified || i.completed || i.isCompleted || i.checked).length;
+  return {
+    items,
+    total: items.length,
+    totalDone,
+    mandatoryTotal: mandatory.length,
+    mandatoryDone,
+    pct: mandatory.length > 0 ? Math.round((mandatoryDone / mandatory.length) * 100) : 100,
+  };
 }
 
-export default function CommissioningPanel({ tests, zones, activeUserId, onRefresh, onToast }) {
-  const [selectedTestId, setSelectedTestId] = useState(tests[0]?.id || null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
+export default function CommissioningPanel({
+  zones = [],
+  tests = [],
+  activeUserId = 3,
+  onRefresh,
+  onToast,
+}) {
+  const testPacks = tests;
+  const [selectedTestId, setSelectedTestId] = useState(null);
 
-  // Snag logging & rectification state
-  const [snagForm, setSnagForm] = useState({ description: '', severity: 'MAJOR' });
-  const [rectifyingSnagId, setRectifyingSnagId] = useState(null);
-  const [rectifyNotes, setRectifyNotes] = useState('');
+  // Filters
+  const [zoneFilter, setZoneFilter] = useState('');
+  const [disciplineFilter, setDisciplineFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState('ALL'); // ALL | IN_PROGRESS | BLOCKED | ENERGIZED
 
-  // + New Test Drawer form state
-  const [newTestForm, setNewTestForm] = useState({
-    testCode: '',
-    zoneId: zones[0]?.id || 1,
-    testName: '',
-    discipline: 'SYSTEMS',
+  // Snag inline form
+  const [showSnagForm, setShowSnagForm] = useState(false);
+  const [snagDesc, setSnagDesc] = useState('');
+  const [snagSeverity, setSnagSeverity] = useState('MINOR');
+  const [snagAssignee, setSnagAssignee] = useState('MEP Contractor');
+  const [busyAction, setBusyAction] = useState(false);
+
+  // New Test Pack Modal
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [newForm, setNewForm] = useState({
+    zoneId: '',
+    discipline: 'MEP',
     sequenceOrder: 1,
+    testCode: '',
     prerequisiteTestId: '',
-    triggersEnergized: false,
-    witnessName: 'Rohan Verma',
-    witnessOrg: 'Metro PMC Supervision',
-    checklistText:
-      'Test instrument calibration certificate verified\nArea safety clearance & isolation confirmed\nWitness sign-off on test readings',
+    testName: '',
+    testStage: TEST_STAGES[1],
+    executingContractor: 'ETA MEP Consortium',
+    witnessName: 'Rohan Verma (Metro PMC Supervision)',
+    triggersEnergization: false,
+    checklistSteps: [
+      { description: 'Test instrument calibration certificate verified', mandatory: true },
+      { description: 'Area safety clearance & isolation confirmed', mandatory: true },
+      { description: 'Witness sign-off on final test readings', mandatory: true },
+    ],
   });
 
-  const selectedTest = tests.find((t) => t.id === selectedTestId) || tests[0] || null;
-
-  // Group tests by zone for the Domino Sequence Stepper
-  const groupedByZone = useMemo(() => {
-    const groups = new Map();
-    for (const t of tests) {
-      if (!groups.has(t.zoneId)) {
-        groups.set(t.zoneId, {
-          zoneId: t.zoneId,
-          zoneCode: t.zoneCode,
-          zoneName: t.zoneName,
-          levelName: t.levelName,
-          roomNo: t.roomNo,
-          zoneHazardState: t.zoneHazardState,
-          items: [],
-        });
-      }
-      groups.get(t.zoneId).items.push(t);
+  // Select first active test by default
+  useEffect(() => {
+    if (!selectedTestId && testPacks.length > 0) {
+      const firstActive = testPacks.find((t) => getEffectiveStatus(t, testPacks) === 'TESTING');
+      setSelectedTestId((firstActive || testPacks[0]).id);
     }
-    return Array.from(groups.values());
-  }, [tests]);
+  }, [testPacks, selectedTestId]);
 
-  const energizedZones = useMemo(
-    () => groupedByZone.filter((g) => g.zoneHazardState === 'ENERGIZED'),
-    [groupedByZone]
+  // Zone-aware auto-defaults when opening modal or changing Zone/Discipline
+  const recomputeModalDefaults = (zoneId, discipline) => {
+    const zoneObj = zones.find((z) => String(z.id) === String(zoneId));
+    const zoneTests = testPacks
+      .filter((t) => String(t.zoneId) === String(zoneId))
+      .sort((a, b) => (a.sequenceOrder || 0) - (b.sequenceOrder || 0));
+
+    const nextSeq = zoneTests.length + 1;
+    const lastTest = zoneTests[zoneTests.length - 1];
+    const zonePrefix = zoneObj?.zoneCode ? zoneObj.zoneCode.split('-').slice(0, 2).join('-') : 'Z04';
+    const discShort = (discipline || 'MEP').slice(0, 3).toUpperCase();
+    const suggestedCode = `TC-${zonePrefix}-${discShort}-${String(nextSeq).padStart(2, '0')}`;
+
+    setNewForm((prev) => ({
+      ...prev,
+      zoneId: String(zoneId || ''),
+      discipline,
+      sequenceOrder: nextSeq,
+      testCode: suggestedCode,
+      prerequisiteTestId: lastTest ? String(lastTest.id) : '',
+    }));
+  };
+
+  const openNewModal = () => {
+    const defaultZoneId = zoneFilter || zones[0]?.id || '';
+    recomputeModalDefaults(defaultZoneId, 'MEP');
+    setShowNewModal(true);
+  };
+
+  // Compute Zone Energized status dynamically from passed HV tests OR zone flag
+  const isZoneEnergized = (zone) => {
+    if ((zone.hazardState || zone.safetyStatus || '').toUpperCase() === 'ENERGIZED') return true;
+    return testPacks.some(
+      (t) =>
+        String(t.zoneId) === String(zone.id) &&
+        (t.triggersEnergized || t.triggersEnergization) &&
+        (t.status || '').toUpperCase() === 'PASSED'
+    );
+  };
+
+  // Top KPI Metrics
+  const metrics = useMemo(() => {
+    const energizedZones = zones.filter(isZoneEnergized).length;
+    let passed = 0;
+    let active = 0;
+    let blocked = 0;
+
+    testPacks.forEach((t) => {
+      const eff = getEffectiveStatus(t, testPacks);
+      if (eff === 'PASSED') passed += 1;
+      else if (eff === 'BLOCKED') blocked += 1;
+      else if (eff === 'TESTING') active += 1;
+    });
+
+    return { energizedZones, totalZones: zones.length, passed, active, blocked };
+  }, [zones, testPacks]);
+
+  // Filtered Zones & their ordered chains
+  const zonePipelines = useMemo(() => {
+    return zones
+      .filter((z) => {
+        if (zoneFilter && String(z.id) !== String(zoneFilter)) return false;
+        if (quickFilter === 'ENERGIZED' && !isZoneEnergized(z)) return false;
+        return true;
+      })
+      .map((z) => {
+        const filteredTests = testPacks
+          .filter((t) => String(t.zoneId) === String(z.id))
+          .filter((t) => {
+            if (disciplineFilter && (t.discipline || '').toUpperCase() !== disciplineFilter) return false;
+            if (searchQuery) {
+              const q = searchQuery.toLowerCase();
+              const hay = `${t.testCode} ${t.testName} ${t.discipline} ${z.zoneCode} ${z.zoneName}`.toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => (a.sequenceOrder || 0) - (b.sequenceOrder || 0));
+
+        return { zone: z, tests: filteredTests, energized: isZoneEnergized(z) };
+      })
+      .filter((p) => {
+        if (p.tests.length === 0) return false;
+        if (quickFilter === 'IN_PROGRESS') {
+          return p.tests.some((t) => getEffectiveStatus(t, testPacks) === 'TESTING');
+        }
+        if (quickFilter === 'BLOCKED') {
+          return p.tests.some((t) => getEffectiveStatus(t, testPacks) === 'BLOCKED');
+        }
+        return true;
+      });
+  }, [zones, testPacks, zoneFilter, disciplineFilter, searchQuery, quickFilter]);
+
+  const selectedTest = useMemo(
+    () => testPacks.find((t) => String(t.id) === String(selectedTestId)) || null,
+    [testPacks, selectedTestId]
   );
 
-  const handleStart = async (id) => {
-    try {
-      await apiRequest(`/tc/tests/${id}/start`, { method: 'POST', userId: activeUserId });
-      onToast('success', 'Test Started', `Test #${id} is now IN_PROGRESS.`);
-      onRefresh();
-    } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
-    }
-  };
+  const selectedZone = useMemo(
+    () => (selectedTest ? zones.find((z) => String(z.id) === String(selectedTest.zoneId)) : null),
+    [zones, selectedTest]
+  );
 
-  const handleComplete = async (id, result) => {
-    try {
-      await apiRequest(`/tc/tests/${id}/complete`, {
-        method: 'POST',
-        userId: activeUserId,
-        body: { result, notes: `Completed as ${result} via T&C Domino Console` },
-      });
-      onToast('success', `Test ${result}`, `Test #${id} marked ${result}.`);
-      onRefresh();
-    } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
-    }
-  };
+  const selectedStatus = selectedTest ? getEffectiveStatus(selectedTest, testPacks) : null;
+  const selectedChecklist = selectedTest ? getChecklistStats(selectedTest) : null;
+  const selectedOpenSnags = selectedTest
+    ? (selectedTest.snags || []).filter((s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED')
+    : [];
 
-  const handleRetest = async (id) => {
-    try {
-      await apiRequest(`/tc/tests/${id}/retest`, { method: 'POST', userId: activeUserId });
-      onToast('success', 'Retest Queued', `Test #${id} reset to READY for retest.`);
-      onRefresh();
-    } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
-    }
-  };
+  const pendingMandatoryCount = selectedChecklist
+    ? selectedChecklist.mandatoryTotal - selectedChecklist.mandatoryDone
+    : 0;
 
-  const handleToggleChecklist = async (testId, item) => {
+  const canSignOffPass =
+    selectedTest &&
+    selectedStatus !== 'PASSED' &&
+    selectedStatus !== 'LOCKED' &&
+    pendingMandatoryCount === 0 &&
+    selectedOpenSnags.length === 0;
+
+  // API Handlers
+  const handleToggleChecklist = async (testId, itemId, currentVal) => {
+    setBusyAction(true);
     try {
-      await apiRequest(`/tc/tests/${testId}/checklist/${item.id}`, {
+      await apiRequest(`/tc/tests/${testId}/checklist/${itemId}`, {
         method: 'PATCH',
         userId: activeUserId,
-        body: { verified: !item.isVerified, remarks: item.remarks || '' },
+        body: { verified: !currentVal, remarks: '' },
       });
-      onToast(
-        'success',
-        'Verification Updated',
-        `"${item.stepLabel}" marked ${!item.isVerified ? 'VERIFIED' : 'PENDING'}.`
-      );
-      onRefresh();
+      await onRefresh?.();
     } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  const handleLogSnag = async (e, testId) => {
+  const handleLogSnag = async (e) => {
     e.preventDefault();
-    if (!snagForm.description.trim()) return;
+    if (!selectedTest || !snagDesc.trim()) return;
+    setBusyAction(true);
     try {
-      await apiRequest(`/tc/tests/${testId}/snags`, {
+      await apiRequest(`/tc/tests/${selectedTest.id}/snags`, {
         method: 'POST',
         userId: activeUserId,
-        body: snagForm,
+        body: {
+          description: snagDesc.trim(),
+          severity: snagSeverity,
+        },
       });
-      onToast(
-        'success',
-        'Snag Logged',
-        snagForm.severity === 'CRITICAL'
-          ? 'CRITICAL snag recorded — active test auto-failed for rectification.'
-          : 'Snag recorded on test pack.'
-      );
-      setSnagForm({ description: '', severity: 'MAJOR' });
-      onRefresh();
+      onToast?.('success', 'Snag Logged', 'Commissioning snag recorded.');
+      setSnagDesc('');
+      setShowSnagForm(false);
+      await onRefresh?.();
     } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
-    }
-  };
-
-  const handleRectifySnag = async (e, testId, snagId) => {
-    e.preventDefault();
-    if (!rectifyNotes.trim()) return;
-    try {
-      await apiRequest(`/tc/tests/${testId}/snags/${snagId}/rectify`, {
-        method: 'PATCH',
-        userId: activeUserId,
-        body: { rectificationNotes: rectifyNotes.trim() },
-      });
-      onToast('success', 'Snag Rectified', `Snag #${snagId} marked RECTIFIED.`);
-      setRectifyingSnagId(null);
-      setRectifyNotes('');
-      onRefresh();
-    } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
     }
   };
 
   const handleCloseSnag = async (testId, snagId) => {
+    setBusyAction(true);
     try {
       await apiRequest(`/tc/tests/${testId}/snags/${snagId}/close`, {
         method: 'PATCH',
         userId: activeUserId,
       });
-      onToast('success', 'Snag Closed', `Snag #${snagId} verified & closed.`);
-      onRefresh();
+      onToast?.('success', 'Snag Closed', `Snag #${snagId} closed.`);
+      await onRefresh?.();
     } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  const handleCreateTest = async (e) => {
-    e.preventDefault();
-    const steps = newTestForm.checklistText
-      .split('\n')
-      .map((s) => s.trim())
-      .filter(Boolean);
+  const handleSignOffPass = async () => {
+    if (!canSignOffPass) return;
+    setBusyAction(true);
+    try {
+      if (selectedTest.status === 'READY') {
+        await apiRequest(`/tc/tests/${selectedTest.id}/start`, {
+          method: 'POST',
+          userId: activeUserId,
+        });
+      }
+      await apiRequest(`/tc/tests/${selectedTest.id}/complete`, {
+        method: 'POST',
+        userId: activeUserId,
+        body: { result: 'PASSED', notes: 'Witness signed off via T&C Command Center' },
+      });
+      onToast?.('success', 'Test PASSED', `${selectedTest.testCode} signed off & passed.`);
+      await onRefresh?.();
+    } catch (err) {
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
+  const handleCreateTestPack = async (e) => {
+    e.preventDefault();
+    setBusyAction(true);
     try {
       const created = await apiRequest('/tc/tests', {
         method: 'POST',
         userId: activeUserId,
         body: {
-          testCode: newTestForm.testCode,
-          zoneId: Number(newTestForm.zoneId),
-          testName: newTestForm.testName,
-          discipline: newTestForm.discipline,
-          sequenceOrder: Number(newTestForm.sequenceOrder) || 1,
-          prerequisiteTestId: newTestForm.prerequisiteTestId
-            ? Number(newTestForm.prerequisiteTestId)
-            : null,
-          triggersEnergized: newTestForm.triggersEnergized,
-          witnessName: newTestForm.witnessName,
-          witnessOrg: newTestForm.witnessOrg,
-          checklistSteps: steps,
+          zoneId: Number(newForm.zoneId),
+          discipline: newForm.discipline,
+          sequenceOrder: Number(newForm.sequenceOrder),
+          testCode: newForm.testCode.trim(),
+          prerequisiteTestId: newForm.prerequisiteTestId ? Number(newForm.prerequisiteTestId) : null,
+          testName: newForm.testName.trim(),
+          witnessName: newForm.witnessName.trim(),
+          witnessOrg: newForm.executingContractor.trim(),
+          triggersEnergized: newForm.triggersEnergization,
+          checklistSteps: newForm.checklistSteps
+            .filter((s) => s.description.trim() !== '')
+            .map((s) => s.description.trim()),
         },
       });
-      onToast('success', 'Test Pack Created', `${created.testCode} added to domino chain.`);
-      setDrawerOpen(false);
-      setNewTestForm((prev) => ({ ...prev, testCode: '', testName: '' }));
-      setSelectedTestId(created.id);
-      onRefresh();
+      onToast?.('success', 'Test Pack Created', `${created.testCode} added to domino chain.`);
+      setShowNewModal(false);
+      await onRefresh?.();
+      if (created?.id) setSelectedTestId(created.id);
     } catch (err) {
-      onToast('error', `${err.status} ${err.error}`, err.message);
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
     }
   };
 
+  const modalZoneTests = useMemo(
+    () =>
+      testPacks
+        .filter((t) => String(t.zoneId) === String(newForm.zoneId))
+        .sort((a, b) => (a.sequenceOrder || 0) - (b.sequenceOrder || 0)),
+    [testPacks, newForm.zoneId]
+  );
+
   return (
     <div className="space-y-4">
-      {/* Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-base font-bold text-slate-900">
-            Engine 3: Testing &amp; Commissioning (Domino Chain)
-          </h2>
-          <p className="text-xs text-slate-500">
-            Prerequisite-locked test sequences, witness verification checklists, snag-to-retest loop, and live zone energization interlocks.
-          </p>
+      {/* Header */}
+      <div>
+        <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+          Engine 3: Testing &amp; Commissioning (Domino Chain)
+        </h2>
+        <p className="text-xs text-slate-500 mt-0.5">
+          Prerequisite-locked test sequences, witness verification checklists, snag-to-retest loops, and live zone energization interlocks.
+        </p>
+      </div>
+
+      {/* 4-Card KPI & Safety Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Energized Zones
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold">
+              <Zap className="w-3 h-3" /> 25kV LIVE
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {metrics.energizedZones} / {metrics.totalZones} Live
+          </div>
+          <p className="text-[11px] text-slate-500 mt-0.5">High-Voltage energization active</p>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Witness-Passed Tests
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+              <CheckCircle2 className="w-3 h-3" /> 100% Verified
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">{metrics.passed} Passed</div>
+          <p className="text-[11px] text-slate-500 mt-0.5">All mandatory witness checks signed off</p>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Active / Ready Tests
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
+              <RefreshCw className="w-3 h-3" /> In Progress
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">{metrics.active} Testing</div>
+          <p className="text-[11px] text-slate-500 mt-0.5">Prerequisites met, current gate active</p>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              Blocked by Snags
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold">
+              <AlertTriangle className="w-3 h-3" /> Action Required
+            </span>
+          </div>
+          <div className="mt-2 text-2xl font-bold text-slate-900">{metrics.blocked} Blocked</div>
+          <p className="text-[11px] text-slate-500 mt-0.5">Blocked by critical snags</p>
+        </div>
+      </div>
+
+      {/* Filter & Action Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={zoneFilter}
+            onChange={(e) => setZoneFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+          >
+            <option value="">All Zones ({zones.length})</option>
+            {zones.map((z) => (
+              <option key={z.id} value={String(z.id)}>
+                {z.zoneCode} — {z.zoneName}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={disciplineFilter}
+            onChange={(e) => setDisciplineFilter(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700"
+          >
+            <option value="">All Disciplines</option>
+            {DISCIPLINES.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search test packs, equipment, tags..."
+              className="rounded-lg border border-slate-300 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-700 w-56"
+            />
+          </div>
+
+          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+            {[
+              { id: 'ALL', label: 'All' },
+              { id: 'IN_PROGRESS', label: 'In Progress' },
+              { id: 'BLOCKED', label: 'Blocked' },
+              { id: 'ENERGIZED', label: 'Energized' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setQuickFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md font-medium transition cursor-pointer ${
+                  quickFilter === tab.id
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <button
-          onClick={() => setDrawerOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+          type="button"
+          onClick={openNewModal}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> New Test Pack
+          <Plus className="w-3.5 h-3.5" /> New Test Pack
         </button>
       </div>
 
-      {/* Live ENERGIZED Hazard Interlock Banner */}
-      {energizedZones.length > 0 && (
-        <div className="rounded-xl bg-amber-50 border border-amber-300 px-4 py-3 flex items-start gap-3 text-amber-950">
-          <Zap className="w-5 h-5 text-amber-600 shrink-0 mt-0.5 animate-pulse" />
-          <div className="text-xs">
-            <div className="font-bold">
-              LIVE ENERGIZED INTERLOCK ACTIVE ({energizedZones.map((z) => z.zoneCode).join(', ')})
-            </div>
-            <p className="mt-0.5 text-amber-900">
-              High-voltage or live commissioning is underway. Engine 4 (Control-Room PTW) is automatically blocking new room access permits in these zones until testing completes.
-            </p>
+      {/* Main Split Workspace: Left Pipelines (2/3) + Right Inspection Drawer (1/3) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        {/* Left: Zone Commissioning Pipelines */}
+        <div className="xl:col-span-8 space-y-3">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 px-1">
+            Zone Commissioning Pipelines (Domino Chains)
           </div>
-        </div>
-      )}
 
-      {/* Zone-Grouped Domino Sequence Stepper */}
-      <div className="space-y-3">
-        {groupedByZone.map((group) => (
-          <div
-            key={group.zoneId}
-            className="rounded-xl bg-white border border-slate-200 p-4 shadow-xs space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-slate-900">{group.zoneCode}</span>
-                  <span className="text-xs font-semibold text-slate-700">{group.zoneName}</span>
-                  <span className="text-[11px] text-slate-400">
-                    ({group.levelName} &bull; {group.roomNo})
-                  </span>
-                </div>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                  group.zoneHazardState === 'ENERGIZED'
-                    ? 'bg-amber-100 text-amber-900 border-amber-400'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                }`}
+          {zonePipelines.length === 0 ? (
+            <div className="rounded-xl bg-white border border-slate-200 p-10 text-center text-xs text-slate-400">
+              No commissioning test packs match the current filters.
+            </div>
+          ) : (
+            zonePipelines.map(({ zone, tests: pipelineTests, energized }) => (
+              <div
+                key={zone.id}
+                className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs space-y-3"
               >
-                {group.zoneHazardState === 'ENERGIZED' && <Zap className="w-3 h-3" />}
-                {group.zoneHazardState}
-              </span>
-            </div>
-
-            {/* Horizontal Domino Chain */}
-            <div className="flex flex-wrap items-center gap-2">
-              {group.items.map((t, idx) => {
-                const isSelected = selectedTest?.id === t.id;
-                const verifiedCount = (t.checklistItems || []).filter((c) => c.isVerified).length;
-                const totalCount = (t.checklistItems || []).length;
-
-                return (
-                  <div key={t.id} className="flex items-center gap-2">
-                    {idx > 0 && <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />}
-                    <button
-                      onClick={() => setSelectedTestId(t.id)}
-                      className={`text-left rounded-xl border px-3.5 py-2.5 min-w-56 transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-blue-50/70 border-blue-500 ring-1 ring-blue-500/30'
-                          : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-xs font-bold text-slate-900">
-                          #{t.sequenceOrder} {t.testCode}
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${statusBadge(
-                            t.status
-                          )}`}
-                        >
-                          {t.status === 'LOCKED' && <Lock className="w-2.5 h-2.5" />}
-                          {t.status}
-                        </span>
-                      </div>
-                      <div className="text-xs font-medium text-slate-800 mt-1 line-clamp-1">
-                        {t.testName}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[10px] text-slate-500">
-                        <span className="font-semibold text-slate-600">{t.discipline}</span>
-                        <span>&bull; Checklist {verifiedCount}/{totalCount}</span>
-                        {t.openSnagCount > 0 && (
-                          <span className="text-rose-600 font-bold">&bull; {t.openSnagCount} Open Snag</span>
-                        )}
-                        {t.triggersEnergized && (
-                          <span className="inline-flex items-center gap-0.5 text-amber-700 font-bold">
-                            <Zap className="w-2.5 h-2.5" /> HV/Energize
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                {/* Zone Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-slate-900">
+                      {zone.zoneCode} · {zone.zoneName}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {zone.levelName || 'Underground'} · {zone.roomNo || zone.corridorSection || 'Corridor 1'}
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
+                  {energized ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                      <Zap className="w-3.5 h-3.5" /> ENERGIZED (25kV LIVE)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                      <ShieldCheck className="w-3.5 h-3.5" /> SAFE (De-energized)
+                    </span>
+                  )}
+                </div>
 
-      {/* Selected Test Pack Detail Workspace */}
-      {selectedTest && (
-        <div className="rounded-xl bg-white border border-slate-200 p-5 shadow-xs space-y-5">
-          {/* Top Bar */}
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-sm font-bold text-slate-900">
-                  {selectedTest.testCode}
-                </span>
-                <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${statusBadge(selectedTest.status)}`}>
-                  {selectedTest.status}
-                </span>
-                {selectedTest.triggersEnergized && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-300">
-                    <Zap className="w-3 h-3" /> TRIGGERS ZONE ENERGIZED
-                  </span>
-                )}
-                {selectedTest.retestCount > 0 && (
-                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700">
-                    Retest #{selectedTest.retestCount}
-                  </span>
-                )}
-              </div>
-              <h3 className="text-sm font-bold text-slate-900">{selectedTest.testName}</h3>
-              <p className="text-xs text-slate-500">
-                Zone: <b>{selectedTest.zoneCode}</b> ({selectedTest.roomNo}) &bull; Witness:{' '}
-                <b>{selectedTest.witnessName || 'Unassigned'}</b>
-                {selectedTest.witnessOrg ? ` (${selectedTest.witnessOrg})` : ''}
-                {selectedTest.prerequisiteTestCode
-                  ? ` • Prerequisite: ${selectedTest.prerequisiteTestCode} (${selectedTest.prerequisiteStatus})`
-                  : ''}
-              </p>
-              {selectedTest.testNotes && (
-                <p className="text-xs text-slate-600 italic mt-1">Notes: {selectedTest.testNotes}</p>
-              )}
-            </div>
+                {/* Horizontal Domino Chain */}
+                <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+                  {pipelineTests.map((test, idx) => {
+                    const eff = getEffectiveStatus(test, testPacks);
+                    const stats = getChecklistStats(test);
+                    const openSnags = (test.snags || []).filter(
+                      (s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED'
+                    );
+                    const isSelected = String(test.id) === String(selectedTestId);
 
-            {/* Execution Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              {(selectedTest.status === 'READY' || selectedTest.status === 'LOCKED') && (
-                <button
-                  onClick={() => handleStart(selectedTest.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" /> Start Test
-                </button>
-              )}
-              {selectedTest.status === 'IN_PROGRESS' && (
-                <>
-                  <button
-                    onClick={() => handleComplete(selectedTest.id, 'PASSED')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Mark PASSED
-                  </button>
-                  <button
-                    onClick={() => handleComplete(selectedTest.id, 'FAILED')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <XCircle className="w-3.5 h-3.5" /> Mark FAILED
-                  </button>
-                </>
-              )}
-              {selectedTest.status === 'FAILED' && (
-                <button
-                  onClick={() => handleRetest(selectedTest.id)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Queue Retest
-                </button>
-              )}
-            </div>
-          </div>
+                    const cardStyle =
+                      eff === 'PASSED'
+                        ? 'border-emerald-300 bg-emerald-50/40'
+                        : eff === 'BLOCKED'
+                        ? 'border-rose-300 bg-rose-50/40'
+                        : eff === 'LOCKED'
+                        ? 'border-dashed border-slate-300 bg-slate-50/70 opacity-80'
+                        : 'border-blue-400 bg-blue-50/40';
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {/* Witness & Verification Checklist */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-blue-600" />
-                  Witness &amp; Verification Checklist
-                </h4>
-                <span className="text-[11px] text-slate-500">All mandatory steps required to PASS</span>
-              </div>
-
-              <div className="divide-y divide-slate-200 bg-white rounded-lg border border-slate-200 px-3">
-                {(selectedTest.checklistItems || []).map((item) => {
-                  const locked = selectedTest.status === 'PASSED';
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => !locked && handleToggleChecklist(selectedTest.id, item)}
-                      className={`py-2.5 flex items-start gap-2.5 ${
-                        locked ? 'opacity-75' : 'cursor-pointer hover:bg-slate-50'
-                      }`}
-                    >
-                      {item.isVerified ? (
-                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div
-                          className={`text-xs font-medium ${
-                            item.isVerified ? 'text-slate-500 line-through' : 'text-slate-900'
+                    return (
+                      <div key={test.id} className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTestId(test.id)}
+                          className={`text-left w-60 rounded-xl border p-3 transition cursor-pointer ${cardStyle} ${
+                            isSelected ? 'ring-2 ring-blue-600/30 shadow-sm' : 'hover:shadow-2xs'
                           }`}
                         >
-                          {item.stepLabel}
-                          {item.isMandatory && (
-                            <span className="ml-1.5 text-[10px] font-semibold text-rose-600">*Mandatory</span>
-                          )}
-                        </div>
-                        {item.remarks && (
-                          <div className="text-[11px] text-slate-500 mt-0.5">{item.remarks}</div>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="text-[11px] font-mono font-bold text-slate-800">
+                              #{test.sequenceOrder || idx + 1} {test.testCode}
+                            </span>
+                            {eff === 'PASSED' && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                PASSED ✓
+                              </span>
+                            )}
+                            {eff === 'TESTING' && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">
+                                TESTING
+                              </span>
+                            )}
+                            {eff === 'BLOCKED' && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                BLOCKED ⚠
+                              </span>
+                            )}
+                            {eff === 'LOCKED' && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold">
+                                <Lock className="w-2.5 h-2.5" /> LOCKED
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="text-xs font-semibold text-slate-900 line-clamp-1">
+                            {test.testName}
+                          </div>
+
+                          <div className="mt-1.5 text-[11px] text-slate-600 flex items-center justify-between">
+                            <span>
+                              {test.discipline} · Checklist {stats.mandatoryDone}/{stats.mandatoryTotal}
+                            </span>
+                          </div>
+
+                          <div className="mt-1 text-[11px] flex items-center gap-2">
+                            {openSnags.length > 0 ? (
+                              <span className="text-rose-600 font-semibold">
+                                {openSnags.length} Open Snag{openSnags.length > 1 ? 's' : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-500">0 Snags</span>
+                            )}
+                            {(test.triggersEnergized || test.triggersEnergization) && (
+                              <span className="text-amber-700 font-semibold inline-flex items-center gap-0.5">
+                                <Zap className="w-3 h-3" /> HV
+                              </span>
+                            )}
+                          </div>
+                        </button>
+
+                        {idx < pipelineTests.length - 1 && (
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
                         )}
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
+            ))
+          )}
+        </div>
+
+        {/* Right: Inspection & Witness Panel */}
+        <div className="xl:col-span-4 rounded-xl bg-white border border-slate-200 shadow-2xs overflow-hidden sticky top-4">
+          <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+              Inspection &amp; Witness Panel
+            </span>
+            {selectedStatus && (
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  selectedStatus === 'PASSED'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : selectedStatus === 'BLOCKED'
+                    ? 'bg-rose-100 text-rose-800'
+                    : selectedStatus === 'LOCKED'
+                    ? 'bg-slate-200 text-slate-700'
+                    : 'bg-blue-100 text-blue-800'
+                }`}
+              >
+                {selectedStatus}
+              </span>
+            )}
+          </div>
+
+          {!selectedTest ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              Select a test pack from any zone pipeline to inspect its witness checklist and snags.
             </div>
-
-            {/* Snag-to-Retest Loop */}
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-600" />
-                  Commissioning Snags ({(selectedTest.snags || []).length})
-                </h4>
-                <span className="text-[11px] text-slate-500">CRITICAL snags auto-fail active tests</span>
+          ) : (
+            <div className="p-4 space-y-4">
+              {/* Test Identity */}
+              <div>
+                <div className="text-sm font-bold text-slate-900">
+                  #{selectedTest.sequenceOrder} {selectedTest.testCode}
+                </div>
+                <div className="text-xs text-slate-700 font-medium mt-0.5">
+                  {selectedTest.testName}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">
+                  {selectedZone ? `${selectedZone.zoneCode} · ${selectedZone.zoneName}` : ''} ({selectedTest.discipline})
+                </div>
               </div>
 
-              <form onSubmit={(e) => handleLogSnag(e, selectedTest.id)} className="flex flex-col sm:flex-row gap-2">
-                <input
-                  required
-                  placeholder="Log commissioning snag..."
-                  value={snagForm.description}
-                  onChange={(e) => setSnagForm({ ...snagForm, description: e.target.value })}
-                  className="flex-1 rounded-lg bg-white border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
-                />
-                <select
-                  value={snagForm.severity}
-                  onChange={(e) => setSnagForm({ ...snagForm, severity: e.target.value })}
-                  className="rounded-lg bg-white border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
-                >
-                  <option value="MINOR">MINOR</option>
-                  <option value="MAJOR">MAJOR</option>
-                  <option value="CRITICAL">CRITICAL</option>
-                </select>
-                <button
-                  type="submit"
-                  className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
-                >
-                  Log Snag
-                </button>
-              </form>
+              {/* Progress Bar */}
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-bold text-slate-800">{selectedChecklist.pct}% Complete</span>
+                  <span className="text-slate-500">
+                    ({selectedChecklist.mandatoryDone} of {selectedChecklist.mandatoryTotal} mandatory checks)
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      selectedChecklist.pct === 100 ? 'bg-emerald-500' : 'bg-blue-600'
+                    }`}
+                    style={{ width: `${selectedChecklist.pct}%` }}
+                  />
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1.5">
+                  Witness: <strong className="text-slate-700">{selectedTest.witnessName || 'Rohan Verma'}</strong>
+                </div>
+              </div>
 
+              {/* Witness & Verification Checklist */}
               <div className="space-y-2">
-                {(selectedTest.snags || []).length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-4">No snags logged on this test pack.</p>
-                ) : (
-                  (selectedTest.snags || []).map((s) => (
-                    <div key={s.id} className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs text-slate-900 font-medium">{s.description}</div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${snagBadge(s.severity)}`}>
-                            {s.severity}
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <ClipboardCheck className="w-3.5 h-3.5 text-blue-600" />
+                  Witness &amp; Verification Checklist
+                </div>
+                <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                  {selectedChecklist.items.map((item) => {
+                    const checked = Boolean(item.isVerified || item.completed || item.isCompleted || item.checked);
+                    return (
+                      <label
+                        key={item.id}
+                        className={`flex items-start gap-2.5 p-2 rounded-lg border text-xs transition ${
+                          selectedStatus === 'LOCKED' || selectedStatus === 'PASSED'
+                            ? 'bg-slate-50 border-slate-200 cursor-not-allowed opacity-80'
+                            : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={busyAction || selectedStatus === 'LOCKED' || selectedStatus === 'PASSED'}
+                          onChange={() => handleToggleChecklist(selectedTest.id, item.id, checked)}
+                          className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                        />
+                        <div className="flex-1">
+                          <span className={checked ? 'line-through text-slate-400' : 'text-slate-800 font-medium'}>
+                            {item.stepLabel || item.description}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                            {s.status}
-                          </span>
-                        </div>
-                      </div>
-
-                      {s.rectificationNotes && (
-                        <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1.5">
-                          <b>Rectification:</b> {s.rectificationNotes}
-                        </div>
-                      )}
-
-                      {rectifyingSnagId === s.id ? (
-                        <form onSubmit={(e) => handleRectifySnag(e, selectedTest.id, s.id)} className="flex gap-2">
-                          <input
-                            required
-                            placeholder="Enter rectification action taken..."
-                            value={rectifyNotes}
-                            onChange={(e) => setRectifyNotes(e.target.value)}
-                            className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
-                          />
-                          <button
-                            type="submit"
-                            className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setRectifyingSnagId(null)}
-                            className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </form>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          {s.status === 'OPEN' && (
-                            <button
-                              onClick={() => {
-                                setRectifyingSnagId(s.id);
-                                setRectifyNotes('');
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-[11px] font-semibold cursor-pointer"
-                            >
-                              <Wrench className="w-3 h-3" /> Rectify
-                            </button>
-                          )}
-                          {s.status !== 'CLOSED' && (
-                            <button
-                              onClick={() => handleCloseSnag(selectedTest.id, s.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 text-[11px] font-semibold cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3 h-3" /> Close Snag
-                            </button>
+                          {item.isMandatory !== false && item.mandatory !== false && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-rose-600">
+                              *Mandatory
+                            </span>
                           )}
                         </div>
-                      )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Commissioning Snags */}
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                    Commissioning Snags ({selectedOpenSnags.length} Open)
+                  </span>
+                  {selectedStatus !== 'PASSED' && selectedStatus !== 'LOCKED' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowSnagForm((v) => !v)}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    >
+                      + Log Snag
+                    </button>
+                  )}
+                </div>
+
+                {showSnagForm && (
+                  <form onSubmit={handleLogSnag} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <input
+                      required
+                      value={snagDesc}
+                      onChange={(e) => setSnagDesc(e.target.value)}
+                      placeholder="Describe snag or defect..."
+                      className="w-full rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                    />
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={snagSeverity}
+                        onChange={(e) => setSnagSeverity(e.target.value)}
+                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                      >
+                        <option value="MINOR">Minor</option>
+                        <option value="MAJOR">Major</option>
+                        <option value="CRITICAL">Critical (Auto-Blocks)</option>
+                      </select>
+                      <input
+                        value={snagAssignee}
+                        onChange={(e) => setSnagAssignee(e.target.value)}
+                        placeholder="Assigned to..."
+                        className="flex-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={busyAction}
+                        className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer"
+                      >
+                        Log
+                      </button>
                     </div>
-                  ))
+                  </form>
+                )}
+
+                {selectedOpenSnags.length === 0 ? (
+                  <div className="text-[11px] text-slate-400">No open snags on this test pack.</div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {selectedOpenSnags.map((snag) => (
+                      <div
+                        key={snag.id}
+                        className="flex items-start justify-between gap-2 p-2 rounded-lg bg-rose-50/60 border border-rose-200 text-xs"
+                      >
+                        <div>
+                          <span className="font-bold text-rose-700">[{snag.severity}]</span>{' '}
+                          <span className="text-slate-800">{snag.description}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCloseSnag(selectedTest.id, snag.id)}
+                          disabled={busyAction}
+                          className="shrink-0 px-2 py-0.5 rounded bg-white border border-slate-300 text-[10px] font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-300 cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Gated Sign-Off Footer */}
+              <div className="pt-2 border-t border-slate-200 space-y-2">
+                {selectedStatus === 'LOCKED' ? (
+                  <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    Locked until prerequisite gate is marked PASSED.
+                  </div>
+                ) : selectedStatus === 'PASSED' ? (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    Witness Signed-Off &amp; PASSED. Downstream gate unlocked.
+                  </div>
+                ) : !canSignOffPass ? (
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800">
+                    Cannot Pass:{' '}
+                    {pendingMandatoryCount > 0 && `${pendingMandatoryCount} mandatory check(s) pending`}
+                    {pendingMandatoryCount > 0 && selectedOpenSnags.length > 0 && ', '}
+                    {selectedOpenSnags.length > 0 && `${selectedOpenSnags.length} open snag(s)`}.
+                  </div>
+                ) : null}
+
+                {selectedStatus !== 'PASSED' && (
+                  <button
+                    type="button"
+                    disabled={!canSignOffPass || busyAction}
+                    onClick={handleSignOffPass}
+                    className={`w-full py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                      canSignOffPass
+                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-2xs'
+                        : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    {selectedTest.triggersEnergized || selectedTest.triggersEnergization
+                      ? 'Sign-Off, Mark PASSED & ENERGIZE Zone'
+                      : 'Sign-Off & Mark PASSED'}
+                  </button>
                 )}
               </div>
             </div>
-          </div>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* + New Test Pack Slide-Over Drawer */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex justify-end">
-          <div className="w-full max-w-md bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+      {/* Modal: Zone-Aware New T&C Test Pack */}
+      {showNewModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">New T&amp;C Test Pack</h3>
-                <p className="text-xs text-slate-500">Add a commissioning step to the zone domino chain.</p>
+                <h3 className="text-base font-bold text-slate-900">New T&amp;C Test Pack</h3>
+                <p className="text-xs text-slate-500">
+                  Configure a gated commissioning step in the zone domino chain.
+                </p>
               </div>
-              <button onClick={() => setDrawerOpen(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
-                <X className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => setShowNewModal(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTest} className="p-5 space-y-3.5 overflow-y-auto flex-1">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Test Code *</label>
+            <form onSubmit={handleCreateTestPack} className="p-6 space-y-5 text-xs max-h-[80vh] overflow-y-auto">
+              {/* Section 1: Zone & Sequence */}
+              <div className="space-y-3">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Zone &amp; Sequence
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Zone *</label>
+                    <select
+                      required
+                      value={newForm.zoneId}
+                      onChange={(e) => recomputeModalDefaults(e.target.value, newForm.discipline)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    >
+                      {zones.map((z) => (
+                        <option key={z.id} value={String(z.id)}>
+                          {z.zoneCode} · {z.zoneName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Discipline *</label>
+                    <select
+                      required
+                      value={newForm.discipline}
+                      onChange={(e) => recomputeModalDefaults(newForm.zoneId, e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    >
+                      {DISCIPLINES.map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Sequence &amp; Test Code *</label>
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-2 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
+                        #{newForm.sequenceOrder}
+                      </span>
+                      <input
+                        required
+                        value={newForm.testCode}
+                        onChange={(e) => setNewForm({ ...newForm, testCode: e.target.value })}
+                        className="flex-1 rounded-lg border border-slate-300 px-3 py-2 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Prerequisite Gate</label>
+                    <select
+                      value={newForm.prerequisiteTestId}
+                      onChange={(e) => setNewForm({ ...newForm, prerequisiteTestId: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    >
+                      <option value="">None (Starts READY)</option>
+                      {modalZoneTests.map((t) => (
+                        <option key={t.id} value={String(t.id)}>
+                          #{t.sequenceOrder} {t.testCode} · {t.testName}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Filtered strictly to selected zone. Starts LOCKED until prerequisite passes.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Test Details & Witness */}
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Test Details &amp; Witness
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Test Name *</label>
+                    <input
+                      required
+                      value={newForm.testName}
+                      onChange={(e) => setNewForm({ ...newForm, testName: e.target.value })}
+                      placeholder="e.g. Standby Pump Failover & Load Test"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Test Stage</label>
+                    <select
+                      value={newForm.testStage}
+                      onChange={(e) => setNewForm({ ...newForm, testStage: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                    >
+                      {TEST_STAGES.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Executing Contractor</label>
+                    <input
+                      value={newForm.executingContractor}
+                      onChange={(e) => setNewForm({ ...newForm, executingContractor: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">PMC Witness *</label>
+                    <input
+                      required
+                      value={newForm.witnessName}
+                      onChange={(e) => setNewForm({ ...newForm, witnessName: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 border border-amber-200 cursor-pointer">
+                  <span className="text-amber-900 font-semibold">
+                    ⚡ High-Voltage Energization Interlock — Passing this test flips the zone from SAFE to ENERGIZED (25kV LIVE)
+                  </span>
                   <input
-                    required
-                    placeholder="e.g. TC-Z05-FAN-01"
-                    value={newTestForm.testCode}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, testCode: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                    type="checkbox"
+                    checked={newForm.triggersEnergization}
+                    onChange={(e) => setNewForm({ ...newForm, triggersEnergization: e.target.checked })}
+                    className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Sequence Order</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={newTestForm.sequenceOrder}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, sequenceOrder: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Zone *</label>
-                <select
-                  value={newTestForm.zoneId}
-                  onChange={(e) => setNewTestForm({ ...newTestForm, zoneId: Number(e.target.value) })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                >
-                  {zones.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.zoneCode} — {z.zoneName}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Test Name *</label>
-                <input
-                  required
-                  placeholder="Tunnel Jet Fan High-Speed Run Test"
-                  value={newTestForm.testName}
-                  onChange={(e) => setNewTestForm({ ...newTestForm, testName: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Discipline</label>
-                  <select
-                    value={newTestForm.discipline}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, discipline: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  >
-                    {DISCIPLINES.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Prerequisite Test</label>
-                  <select
-                    value={newTestForm.prerequisiteTestId}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, prerequisiteTestId: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  >
-                    <option value="">None (Starts READY)</option>
-                    {tests.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.testCode} ({t.status})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Witness Name</label>
-                  <input
-                    value={newTestForm.witnessName}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, witnessName: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Witness Org</label>
-                  <input
-                    value={newTestForm.witnessOrg}
-                    onChange={(e) => setNewTestForm({ ...newTestForm, witnessOrg: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newTestForm.triggersEnergized}
-                  onChange={(e) => setNewTestForm({ ...newTestForm, triggersEnergized: e.target.checked })}
-                />
-                Triggers Zone ENERGIZED Hazard Interlock (blocks Engine 4 PTW)
-              </label>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Mandatory Verification Steps (one per line)
                 </label>
-                <textarea
-                  rows={4}
-                  value={newTestForm.checklistText}
-                  onChange={(e) => setNewTestForm({ ...newTestForm, checklistText: e.target.value })}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-                />
               </div>
 
-              <div className="pt-2 flex justify-end gap-2">
+              {/* Section 3: Interactive Checklist Builder */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Witness &amp; Verification Checklist
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        const tpl = CHECKLIST_TEMPLATES[e.target.value];
+                        if (tpl) setNewForm({ ...newForm, checklistSteps: tpl.map((i) => ({ ...i })) });
+                        e.target.value = '';
+                      }}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-medium text-slate-700"
+                    >
+                      <option value="">Load Template...</option>
+                      {Object.keys(CHECKLIST_TEMPLATES).map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewForm({
+                          ...newForm,
+                          checklistSteps: [...newForm.checklistSteps, { description: '', mandatory: true }],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" /> Add Step
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  {newForm.checklistSteps.map((step, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        required
+                        value={step.description}
+                        onChange={(e) => {
+                          const updated = [...newForm.checklistSteps];
+                          updated[idx] = { ...updated[idx], description: e.target.value };
+                          setNewForm({ ...newForm, checklistSteps: updated });
+                        }}
+                        placeholder="Verification step description..."
+                        className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const updated = [...newForm.checklistSteps];
+                          updated[idx] = { ...updated[idx], mandatory: !updated[idx].mandatory };
+                          setNewForm({ ...newForm, checklistSteps: updated });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                          step.mandatory
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {step.mandatory ? 'Mandatory' : 'Optional'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewForm({
+                            ...newForm,
+                            checklistSteps: newForm.checklistSteps.filter((_, i) => i !== idx),
+                          })
+                        }
+                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setDrawerOpen(false)}
-                  className="px-4 py-2 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+                  onClick={() => setShowNewModal(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                  disabled={busyAction}
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  Create Test Pack
+                  {busyAction ? 'Creating...' : 'Create Test Pack'}
                 </button>
               </div>
             </form>
