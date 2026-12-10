@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   Check,
   ShieldAlert,
@@ -17,7 +17,19 @@ import {
 import { apiRequest } from '../api/client';
 import OverrideModal from './OverrideModal';
 
-const DISCIPLINES = ['CIVIL', 'MEP', 'TVS', 'VAC', 'SYSTEMS', 'E&M', 'COMPLETED'];
+const FROM_DISCIPLINES = ['CIVIL', 'MEP', 'TVS', 'VAC', 'SYSTEMS', 'E&M'];
+const TO_DISCIPLINES = ['CIVIL', 'MEP', 'TVS', 'VAC', 'SYSTEMS', 'E&M', 'COMPLETED'];
+
+const INITIAL_FILTERS = {
+  level: '',
+  roomZone: '',
+  roomNo: '',
+  gridNo: '',
+  custody: '',
+  plannedAccess: '',
+  delay: '',
+  status: '',
+};
 
 function statusBadge(status, isBlocked) {
   if (status === 'APPROVED' || status === 'OVERRIDDEN') {
@@ -36,6 +48,109 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
   const [expandedId, setExpandedId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [filters, setFilters] = useState(INITIAL_FILTERS);
+  const [dateSort, setDateSort] = useState(''); // '' | 'asc' | 'desc'
+
+  const updateFilter = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const toggleDateSort = () => {
+    setDateSort((prev) => (prev === '' ? 'asc' : prev === 'asc' ? 'desc' : ''));
+  };
+
+  const clearAllFilters = () => {
+    setFilters(INITIAL_FILTERS);
+    setDateSort('');
+  };
+
+  const hasActiveFilters =
+    Object.values(filters).some((v) => v !== '') || dateSort !== '';
+
+  const levelOptions = useMemo(
+    () => [...new Set(handovers.map((h) => h.levelName).filter(Boolean))].sort(),
+    [handovers]
+  );
+
+  const custodyOptions = useMemo(
+    () =>
+      [...new Set(handovers.map((h) => `${h.fromDiscipline} → ${h.toDiscipline}`))].sort(),
+    [handovers]
+  );
+
+  const statusOptions = ['BLOCKED', 'REQUESTED', 'APPROVED', 'REJECTED', 'OVERRIDDEN'];
+
+  const filteredHandovers = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const result = handovers.filter((h) => {
+      if (filters.level && h.levelName !== filters.level) return false;
+
+      if (filters.roomZone) {
+        const q = filters.roomZone.toLowerCase();
+        const matchName = (h.zoneName || '').toLowerCase().includes(q);
+        const matchCode = (h.zoneCode || '').toLowerCase().includes(q);
+        if (!matchName && !matchCode) return false;
+      }
+
+      if (
+        filters.roomNo &&
+        !(h.roomNo || '').toLowerCase().includes(filters.roomNo.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        filters.gridNo &&
+        !(h.gridNo || '').toLowerCase().includes(filters.gridNo.toLowerCase())
+      ) {
+        return false;
+      }
+
+      if (
+        filters.custody &&
+        `${h.fromDiscipline} → ${h.toDiscipline}` !== filters.custody
+      ) {
+        return false;
+      }
+
+      if (filters.plannedAccess && h.plannedAccessDate) {
+        if (filters.plannedAccess === 'OVERDUE' && !(h.plannedAccessDate < todayStr)) {
+          return false;
+        }
+        if (filters.plannedAccess === 'TODAY' && h.plannedAccessDate !== todayStr) {
+          return false;
+        }
+        if (filters.plannedAccess === 'UPCOMING' && !(h.plannedAccessDate > todayStr)) {
+          return false;
+        }
+      }
+
+      const isFinal = h.status === 'APPROVED' || h.status === 'OVERRIDDEN';
+      const delayDays = Number(h.liveDelayDays ?? h.delayDays ?? 0);
+      if (filters.delay === 'ON_TIME' && delayDays > 0) return false;
+      if (filters.delay === 'DELAYED' && delayDays <= 0) return false;
+      if (filters.delay === 'DELAYED_LIVE' && !(delayDays > 0 && !isFinal)) return false;
+      if (filters.delay === 'DELAYED_FINAL' && !(delayDays > 0 && isFinal)) return false;
+
+      if (filters.status && h.status !== filters.status) return false;
+
+      return true;
+    });
+
+    if (dateSort) {
+      result.sort((a, b) => {
+        const da = a.plannedAccessDate || '';
+        const db = b.plannedAccessDate || '';
+        if (da === db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return dateSort === 'asc' ? da.localeCompare(db) : db.localeCompare(da);
+      });
+    }
+
+    return result;
+  }, [handovers, filters, dateSort]);
 
   // Reject / Resubmit inline state per handover
   const [rejectingId, setRejectingId] = useState(null);
@@ -196,6 +311,23 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
 
       {/* High-Density Accordion Register Table */}
       <div className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-x-auto">
+        {/* Filter Status Strip */}
+        <div className="px-4 py-2 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
+          <span>
+            Showing <strong className="text-slate-900">{filteredHandovers.length}</strong> of{' '}
+            <strong className="text-slate-900">{handovers.length}</strong> handovers
+          </span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+            >
+              Clear all filters
+            </button>
+          )}
+        </div>
+
         <table className="w-full text-left text-xs border-collapse">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px] tracking-wider">
             <tr>
@@ -205,13 +337,116 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
               <th className="px-3 py-3 font-semibold">Room No</th>
               <th className="px-3 py-3 font-semibold">Grid No</th>
               <th className="px-3 py-3 font-semibold">Custody</th>
-              <th className="px-3 py-3 font-semibold">Planned Access</th>
+              <th className="px-4 py-3 text-left">
+                <button
+                  type="button"
+                  onClick={toggleDateSort}
+                  className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-slate-900 cursor-pointer"
+                  title="Sort by Planned Access Date"
+                >
+                  <span>Access Dates</span>
+                  <span className="text-[11px] font-mono text-blue-600">
+                    {dateSort === 'asc' ? '↑' : dateSort === 'desc' ? '↓' : '↕'}
+                  </span>
+                </button>
+              </th>
               <th className="px-3 py-3 font-semibold">Delay</th>
               <th className="px-3 py-3 font-semibold">Status</th>
             </tr>
+            <tr className="bg-slate-50 border-b border-slate-200">
+              <th className="px-2 py-1.5" />
+              <th className="px-2 py-1.5">
+                <select
+                  value={filters.level}
+                  onChange={(e) => updateFilter('level', e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                >
+                  <option value="">All Levels</option>
+                  {levelOptions.map((lvl) => (
+                    <option key={lvl} value={lvl}>{lvl}</option>
+                  ))}
+                </select>
+              </th>
+              <th className="px-2 py-1.5">
+                <input
+                  type="text"
+                  value={filters.roomZone}
+                  onChange={(e) => updateFilter('roomZone', e.target.value)}
+                  placeholder="Search zone..."
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                />
+              </th>
+              <th className="px-2 py-1.5">
+                <input
+                  type="text"
+                  value={filters.roomNo}
+                  onChange={(e) => updateFilter('roomNo', e.target.value)}
+                  placeholder="Room no..."
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                />
+              </th>
+              <th className="px-2 py-1.5">
+                <input
+                  type="text"
+                  value={filters.gridNo}
+                  onChange={(e) => updateFilter('gridNo', e.target.value)}
+                  placeholder="Grid..."
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                />
+              </th>
+              <th className="px-2 py-1.5">
+                <select
+                  value={filters.custody}
+                  onChange={(e) => updateFilter('custody', e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                >
+                  <option value="">All Custody</option>
+                  {custodyOptions.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </th>
+              <th className="px-2 py-1.5">
+                <select
+                  value={filters.plannedAccess}
+                  onChange={(e) => updateFilter('plannedAccess', e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                >
+                  <option value="">All Dates</option>
+                  <option value="OVERDUE">Overdue (&lt; Today)</option>
+                  <option value="TODAY">Due Today</option>
+                  <option value="UPCOMING">Upcoming (&gt; Today)</option>
+                </select>
+              </th>
+              <th className="px-2 py-1.5">
+                <select
+                  value={filters.delay}
+                  onChange={(e) => updateFilter('delay', e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                >
+                  <option value="">All</option>
+                  <option value="ON_TIME">On Time</option>
+                  <option value="DELAYED">All Delayed</option>
+                  <option value="DELAYED_LIVE">Delayed (Live)</option>
+                  <option value="DELAYED_FINAL">Delayed (Final)</option>
+                </select>
+              </th>
+              <th className="px-2 py-1.5">
+                <select
+                  value={filters.status}
+                  onChange={(e) => updateFilter('status', e.target.value)}
+                  className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-normal text-slate-700"
+                >
+                  <option value="">All Statuses</option>
+                  {statusOptions.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </th>
+            </tr>
           </thead>
           <tbody className="divide-y divide-slate-200">
-            {handovers.map((h) => {
+            {filteredHandovers.map((h) => {
               const isExpanded = expandedId === h.id;
               const isFinal = h.status === 'APPROVED' || h.status === 'OVERRIDDEN';
               const isBlocked = !isFinal && !!h.blockReason;
@@ -248,20 +483,36 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
                         {h.toDiscipline}
                       </span>
                     </td>
-                    <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
-                      {h.plannedAccessDate}
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">
+                      <div className="font-medium text-slate-900">
+                        {h.plannedAccessDate || '—'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {h.actualHandoverDate ? `Actual: ${h.actualHandoverDate}` : 'Actual: Pending'}
+                      </div>
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
+                    <td className="px-4 py-3 text-xs whitespace-nowrap">
                       {delay > 0 ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                          <Clock className="w-3 h-3" /> +{delay}d
+                        <span
+                          title={
+                            isFinal
+                              ? `Approved ${delay} day(s) after planned access date`
+                              : `Currently ${delay} day(s) past planned access date`
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-semibold text-[11px]"
+                        >
+                          <Clock className="w-3 h-3" />
+                          +{delay}d
+                          <span className="font-normal opacity-75">
+                            {isFinal ? '(Final)' : '(Live)'}
+                          </span>
                         </span>
                       ) : h.delayAttributedTo === 'WAIVED_BY_LEAD' ? (
                         <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
                           Waived
                         </span>
                       ) : (
-                        <span className="text-slate-400">On Time</span>
+                        <span className="text-slate-500 font-medium">On Time</span>
                       )}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
@@ -509,7 +760,7 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
                     onChange={(e) => setNewForm({ ...newForm, fromDiscipline: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
                   >
-                    {DISCIPLINES.map((d) => (
+                    {FROM_DISCIPLINES.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
@@ -521,7 +772,7 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
                     onChange={(e) => setNewForm({ ...newForm, toDiscipline: e.target.value })}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
                   >
-                    {DISCIPLINES.map((d) => (
+                    {TO_DISCIPLINES.map((d) => (
                       <option key={d} value={d}>{d}</option>
                     ))}
                   </select>
