@@ -202,6 +202,9 @@ export default function CommissioningPanel({
   // Top KPI Metrics
   const metrics = useMemo(() => {
     const energizedZones = zones.filter(isZoneEnergized).length;
+    const completedZonesCount = zones.filter(
+      (z) => getZoneLifecycleStatus(z) === 'COMPLETED'
+    ).length;
     let passed = 0;
     let active = 0;
     let blocked = 0;
@@ -213,7 +216,7 @@ export default function CommissioningPanel({
       else if (eff === 'TESTING') active += 1;
     });
 
-    return { energizedZones, totalZones: zones.length, passed, active, blocked };
+    return { energizedZones, completedZonesCount, totalZones: zones.length, passed, active, blocked };
   }, [zones, testPacks]);
 
   // Filtered Zones & their ordered chains
@@ -462,7 +465,9 @@ export default function CommissioningPanel({
             </span>
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900">{metrics.passed} Passed</div>
-          <p className="text-[11px] text-slate-500 mt-0.5">All mandatory witness checks signed off</p>
+          <p className="mt-1 text-xs font-medium text-emerald-700">
+            {metrics.completedZonesCount} {metrics.completedZonesCount === 1 ? 'Zone' : 'Zones'} Completed
+          </p>
         </div>
 
         <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs">
