@@ -47,19 +47,37 @@ const CHECKLIST_TEMPLATES = {
 
 function getEffectiveStatus(test, allTests) {
   const raw = (test.status || 'LOCKED').toUpperCase();
-  const openSnags = (test.snags || []).filter((s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED');
-  const hasCriticalSnag = openSnags.some((s) => (s.severity || '').toUpperCase() === 'CRITICAL');
+  const openSnags = (test.snags || []).filter(
+    (s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED'
+  );
+  const hasCriticalSnag = openSnags.some(
+    (s) => (s.severity || '').toUpperCase() === 'CRITICAL'
+  );
 
-  if (hasCriticalSnag || raw === 'FAILED' || raw === 'BLOCKED') return 'BLOCKED';
+  // 1. Open snags (or explicit FAILED/BLOCKED) always block the test
+  if (hasCriticalSnag || openSnags.length > 0 || raw === 'FAILED' || raw === 'BLOCKED') {
+    return 'BLOCKED';
+  }
 
+  // 2. Enforce prerequisite gate using the prerequisite's EFFECTIVE status
   if (test.prerequisiteTestId) {
     const prereq = allTests.find((t) => String(t.id) === String(test.prerequisiteTestId));
-    if (prereq && (prereq.status || '').toUpperCase() !== 'PASSED') {
+    if (prereq && getEffectiveStatus(prereq, allTests) !== 'PASSED') {
       return 'LOCKED';
     }
   }
 
-  if (raw === 'PASSED') return 'PASSED';
+  // 3. Never allow PASSED if any mandatory checklist item is unchecked
+  const items = test.checklistItems || test.checklist || [];
+  const mandatoryItems = items.filter((i) => i.isMandatory !== false && i.mandatory !== false);
+  const allMandatoryDone =
+    mandatoryItems.length === 0 ||
+    mandatoryItems.every((i) => Boolean(i.isVerified || i.completed || i.isCompleted || i.checked));
+
+  if (raw === 'PASSED' && allMandatoryDone) {
+    return 'PASSED';
+  }
+
   return 'TESTING';
 }
 
@@ -158,14 +176,13 @@ export default function CommissioningPanel({
     setShowNewModal(true);
   };
 
-  // Compute Zone Energized status dynamically from passed HV tests OR zone flag
+  // Compute Zone Energized status strictly from validated HV tests
   const isZoneEnergized = (zone) => {
-    if ((zone.hazardState || zone.safetyStatus || '').toUpperCase() === 'ENERGIZED') return true;
     return testPacks.some(
       (t) =>
         String(t.zoneId) === String(zone.id) &&
-        (t.triggersEnergized || t.triggersEnergization) &&
-        (t.status || '').toUpperCase() === 'PASSED'
+        (t.triggersEnergized || t.triggersEnergization || t.isHvEnergization) &&
+        getEffectiveStatus(t, testPacks) === 'PASSED'
     );
   };
 
