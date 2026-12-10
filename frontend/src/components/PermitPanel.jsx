@@ -345,9 +345,6 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
                         <ChevronRight className="w-4 h-4" />
                       )}
                     </td>
-                    <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
-                      {new Date(p.windowStart).toLocaleDateString()}
-                    </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div className="font-mono font-bold text-slate-900">{p.permitCode}</div>
                       <div className="text-[10px] text-slate-500">{p.accessMode}</div>
