@@ -130,7 +130,15 @@ public class CommissioningService {
         User actor = loadActor(actorUserId, 2);
         TcTestPack test = loadTest(testId);
         if ("PASSED".equals(test.getStatus())) {
-            throw new IllegalStateException("Cannot modify verification checklist on PASSED test " + test.getTestCode());
+            boolean hasUncheckedMandatory = !checklistRepository
+                    .findByTestPackIdAndIsMandatoryTrueAndIsVerifiedFalse(testId)
+                    .isEmpty();
+            if (hasUncheckedMandatory) {
+                test.setStatus("IN_PROGRESS");
+                testPackRepository.save(test);
+            } else {
+                throw new IllegalStateException("Cannot modify verification checklist on PASSED test " + test.getTestCode());
+            }
         }
 
         TcVerificationItem item = checklistRepository.findById(itemId)
