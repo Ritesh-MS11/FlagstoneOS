@@ -49,13 +49,19 @@ public class MeetingService {
         meeting.setTitle(req.title());
         meeting.setMeetingDate(req.meetingDate());
         meeting.setStatus("DRAFT");
-        meeting.setMeetingType(req.meetingType() != null && !req.meetingType().isBlank()
-                ? req.meetingType().trim().toUpperCase() : "WEEKLY_PROGRESS");
-        meeting.setLocation(req.location() != null && !req.location().isBlank()
-                ? req.location().trim() : "Site Control Room");
-        meeting.setChairperson(req.chairperson() != null && !req.chairperson().isBlank()
-                ? req.chairperson().trim() : actor.getFullName());
-        meeting.setAttendeesSummary(req.attendeesSummary());
+        java.time.LocalTime start = req.startTime() != null ? req.startTime() : java.time.LocalTime.of(9, 0);
+        java.time.LocalTime end = req.endTime() != null ? req.endTime() : start.plusHours(1);
+        if (!end.isAfter(start)) {
+            throw new IllegalStateException("Meeting endTime must be after startTime");
+        }
+
+        String rawType = req.meetingType() != null && !req.meetingType().isBlank()
+                ? req.meetingType().trim().toUpperCase()
+                : "WEEKLY";
+        List<String> allowedTypes = List.of("DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "ADHOC", "CANCELLED");
+        meeting.setMeetingType(allowedTypes.contains(rawType) ? rawType : "WEEKLY");
+        meeting.setStartTime(start);
+        meeting.setEndTime(end);
         meeting.setCreatedBy(actor.getId());
         meeting.setCreatedAt(OffsetDateTime.now());
         Meeting saved = meetingRepository.save(meeting);

@@ -1,25 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from './api/client';
 import TopBar from './components/TopBar';
+import Sidebar from './components/Sidebar';
 import ToastBanner from './components/ToastBanner';
 import OverviewPanel from './components/OverviewPanel';
 import HandoverPanel from './components/HandoverPanel';
 import MeetingPanel from './components/MeetingPanel';
+import MeetingCalendarView from './components/MeetingCalendarView';
 import CommissioningPanel from './components/CommissioningPanel';
 import PermitPanel from './components/PermitPanel';
 import GovernancePanel from './components/GovernancePanel';
 
-const TABS = [
-  { id: 'overview', label: 'Executive Overview' },
-  { id: 'handovers', label: 'Engine 1: Room Handovers' },
-  { id: 'meetings', label: 'Engine 2: Live MoM' },
-  { id: 'commissioning', label: 'Engine 3: T&C Domino' },
-  { id: 'permits', label: 'Engine 4: Work Permits' },
-  { id: 'governance', label: 'Governance & Audit' },
-];
-
 export default function App() {
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activePage, setActivePage] = useState('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [selectedMeetingId, setSelectedMeetingId] = useState(null);
+
   const [activeUserId, setActiveUserId] = useState(3);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
@@ -66,6 +62,11 @@ export default function App() {
     refreshAll();
   }, [refreshAll]);
 
+  const handleSelectMeetingFromCalendar = (meetingId) => {
+    setSelectedMeetingId(meetingId);
+    setActivePage('mom-points');
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       <TopBar
@@ -75,79 +76,88 @@ export default function App() {
         syncing={syncing}
       />
 
-      <nav className="border-b border-slate-200 bg-white px-6 flex gap-1 overflow-x-auto">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-3 text-xs font-semibold border-b-2 transition whitespace-nowrap cursor-pointer ${
-              activeTab === tab.id
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      <div className="flex flex-1 min-h-0">
+        <Sidebar
+          activePage={activePage}
+          onSelectPage={setActivePage}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        />
 
-      <main className="flex-1 p-6 max-w-7xl w-full mx-auto">
-        {activeTab === 'overview' && (
-          <OverviewPanel
-            zones={zones}
-            handovers={handovers}
-            meetings={meetings}
-            tests={tests}
-            permits={permits}
-            onNavigate={setActiveTab}
-          />
-        )}
-        {activeTab === 'handovers' && (
-          <HandoverPanel
-            handovers={handovers}
-            zones={zones}
-            activeUserId={activeUserId}
-            onRefresh={refreshAll}
-            onToast={showToast}
-          />
-        )}
-        {activeTab === 'meetings' && (
-          <MeetingPanel
-            meetings={meetings}
-            zones={zones}
-            activeUserId={activeUserId}
-            onRefresh={refreshAll}
-            onToast={showToast}
-          />
-        )}
-        {activeTab === 'commissioning' && (
-          <CommissioningPanel
-            tests={tests}
-            zones={zones}
-            activeUserId={activeUserId}
-            onRefresh={refreshAll}
-            onToast={showToast}
-          />
-        )}
-        {activeTab === 'permits' && (
-          <PermitPanel
-            permits={permits}
-            zones={zones}
-            activeUserId={activeUserId}
-            onRefresh={refreshAll}
-            onToast={showToast}
-          />
-        )}
-        {activeTab === 'governance' && (
-          <GovernancePanel
-            toggles={toggles}
-            auditLog={auditLog}
-            activeUserId={activeUserId}
-            onRefresh={refreshAll}
-            onToast={showToast}
-          />
-        )}
-      </main>
+        <main className="flex-1 min-w-0 p-6 overflow-x-auto">
+          <div className="max-w-7xl mx-auto">
+            {activePage === 'overview' && (
+              <OverviewPanel
+                zones={zones}
+                handovers={handovers}
+                meetings={meetings}
+                tests={tests}
+                permits={permits}
+                onNavigate={setActivePage}
+              />
+            )}
+
+            {activePage === 'handovers' && (
+              <HandoverPanel
+                handovers={handovers}
+                zones={zones}
+                activeUserId={activeUserId}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+
+            {activePage === 'mom-calendar' && (
+              <MeetingCalendarView
+                meetings={meetings}
+                selectedMeetingId={selectedMeetingId}
+                onSelectMeeting={handleSelectMeetingFromCalendar}
+              />
+            )}
+
+            {activePage === 'mom-points' && (
+              <MeetingPanel
+                meetings={meetings}
+                zones={zones}
+                activeUserId={activeUserId}
+                initialMeetingId={selectedMeetingId}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+
+            {activePage === 'commissioning' && (
+              <CommissioningPanel
+                tests={tests}
+                zones={zones}
+                activeUserId={activeUserId}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+
+            {activePage === 'permits' && (
+              <PermitPanel
+                permits={permits}
+                zones={zones}
+                activeUserId={activeUserId}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+
+            {activePage === 'governance' && (
+              <GovernancePanel
+                toggles={toggles}
+                auditLog={auditLog}
+                activeUserId={activeUserId}
+                onRefresh={refreshAll}
+                onToast={showToast}
+              />
+            )}
+          </div>
+        </main>
+      </div>
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>

@@ -2,6 +2,7 @@ package com.flagstoneos.api.domain;
 
 import jakarta.persistence.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -51,6 +52,12 @@ public class Meeting {
     @Column(name = "attendees_summary", columnDefinition = "TEXT")
     private String attendeesSummary;
 
+    @Column(name = "start_time", nullable = false)
+    private LocalTime startTime = LocalTime.of(9, 0);
+
+    @Column(name = "end_time", nullable = false)
+    private LocalTime endTime = LocalTime.of(10, 0);
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -92,4 +99,10 @@ public class Meeting {
 
     public String getAttendeesSummary() { return attendeesSummary; }
     public void setAttendeesSummary(String attendeesSummary) { this.attendeesSummary = attendeesSummary; }
+
+    public LocalTime getStartTime() { return startTime; }
+    public void setStartTime(LocalTime startTime) { this.startTime = startTime; }
+
+    public LocalTime getEndTime() { return endTime; }
+    public void setEndTime(LocalTime endTime) { this.endTime = endTime; }
 }

@@ -3,6 +3,7 @@ package com.flagstoneos.api.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 public record CreateMeetingRequest(
         @NotBlank(message = "meetingCode is required")
@@ -12,7 +13,6 @@ public record CreateMeetingRequest(
         @NotNull(message = "meetingDate is required")
         LocalDate meetingDate,
         String meetingType,
-        String location,
-        String chairperson,
-        String attendeesSummary
+        LocalTime startTime,
+        LocalTime endTime
 ) {}
