@@ -5,8 +5,6 @@ import {
   Plus,
   CheckCircle2,
   Ban,
-  Calendar,
-  List,
   Upload,
   Download,
   Printer,
@@ -14,8 +12,6 @@ import {
   Clock,
   X,
   ArrowDownToLine,
-  ChevronLeft,
-  ChevronRight,
   FileSpreadsheet,
 } from 'lucide-react';
 import { apiRequest } from '../api/client';
@@ -469,22 +465,6 @@ export default function MeetingPanel({
     win.focus();
     setTimeout(() => win.print(), 250);
   };
-
-  // Calendar Grid Calculation
-  const calendarDays = useMemo(() => {
-    const year = calendarMonth.getFullYear();
-    const month = calendarMonth.getMonth();
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells = [];
-    for (let i = 0; i < firstDay; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const dayMeetings = meetings.filter((m) => m.meetingDate === iso);
-      cells.push({ day: d, iso, dayMeetings });
-    }
-    return cells;
-  }, [calendarMonth, meetings]);
 
   const formatCountdown = (secs) => {
     const m = Math.floor(secs / 60);
