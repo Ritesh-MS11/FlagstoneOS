@@ -95,6 +95,7 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
     crewLeadName: '',
     safetyTrainingId: '',
     crewCount: 2,
+    accessDate: new Date().toISOString().slice(0, 10),
     durationHours: 4,
     requiresPowerIsolation: false,
     workSummary: '',
@@ -125,7 +126,11 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
 
   const handleLogAccess = async (e) => {
     e.preventDefault();
-    const start = new Date();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const start =
+      form.accessDate && form.accessDate !== todayStr
+        ? new Date(`${form.accessDate}T09:00:00`)
+        : new Date();
     const end = new Date(start.getTime() + Number(form.durationHours || 4) * 3600 * 1000);
     const labels = form.checklistText
       .split('\n')
@@ -313,6 +318,7 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
               <th className="px-3 py-3 font-semibold">Contractor &amp; Crew</th>
               <th className="px-3 py-3 font-semibold">External Ref / Training ID</th>
               <th className="px-3 py-3 font-semibold">Shift Timer</th>
+              <th className="px-3 py-3 font-semibold">Date</th>
               <th className="px-3 py-3 font-semibold">Status</th>
             </tr>
           </thead>
@@ -338,6 +344,9 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
                       ) : (
                         <ChevronRight className="w-4 h-4" />
                       )}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
+                      {new Date(p.windowStart).toLocaleDateString()}
                     </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <div className="font-mono font-bold text-slate-900">{p.permitCode}</div>
@@ -394,6 +403,9 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
                         </span>
                       )}
                     </td>
+                    <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
+                      {new Date(p.windowStart).toLocaleDateString()}
+                    </td>
                     <td className="px-3 py-3 whitespace-nowrap">
                       <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${statusBadge(p.status)}`}>
                         {p.status}
@@ -404,7 +416,7 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
                   {/* Expanded Accordion Detail Row */}
                   {isExpanded && (
                     <tr className="bg-slate-50/80">
-                      <td colSpan={8} className="px-6 py-4 border-t border-slate-200">
+                      <td colSpan={9} className="px-6 py-4 border-t border-slate-200">
                         <div className="space-y-4">
                           {/* Conflict or Revoke Alert Banners */}
                           {p.conflictReason && (
@@ -681,7 +693,17 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Access Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={form.accessDate}
+                    onChange={(e) => setForm({ ...form, accessDate: e.target.value })}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Crew Size (pax)</label>
                   <input
