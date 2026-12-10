@@ -354,6 +354,32 @@ public class CommissioningService {
         return saved;
     }
 
+    @Transactional
+    public Zone deEnergizeZone(Long zoneId, Long actorUserId) {
+        User actor = loadActor(actorUserId, 2);
+        Zone zone = zoneRepository.findById(zoneId)
+                .orElseThrow(() -> new ResourceNotFoundException("Zone not found: " + zoneId));
+
+        if ("COMPLETED".equalsIgnoreCase(zone.getHazardState())) {
+            throw new IllegalStateException("Zone " + zone.getZoneCode() + " is already COMPLETED.");
+        }
+
+        boolean hasPassedHvTest = testPackRepository.findByZoneId(zoneId).stream()
+                .anyMatch(t -> Boolean.TRUE.equals(t.getTriggersEnergized())
+                        && "PASSED".equalsIgnoreCase(t.getStatus()));
+
+        if (!"ENERGIZED".equalsIgnoreCase(zone.getHazardState()) && !hasPassedHvTest) {
+            throw new IllegalStateException("Zone " + zone.getZoneCode() + " is not currently ENERGIZED.");
+        }
+
+        zone.setHazardState("COMPLETED");
+        zone.setUpdatedAt(OffsetDateTime.now());
+        Zone saved = zoneRepository.save(zone);
+        recordAudit(actor, "ZONE", saved.getId(), "ZONE_DE_ENERGIZED",
+                "De-energized & completed T&C lifecycle for " + saved.getZoneCode());
+        return saved;
+    }
+
     private void clearZoneEnergizedIfIdle(TcTestPack test, OffsetDateTime now) {
         if (!Boolean.TRUE.equals(test.getTriggersEnergized())) return;
         List<TcTestPack> stillEnergizing = testPackRepository.findByZoneIdAndTriggersEnergizedTrueAndStatus(

@@ -104,4 +104,12 @@ public class CommissioningController {
     ) {
         return commissioningService.closeSnag(id, snagId, actorUserId);
     }
+
+    @PostMapping("/zones/{zoneId}/de-energize")
+    public com.flagstoneos.api.domain.Zone deEnergizeZone(
+            @PathVariable Long zoneId,
+            @RequestHeader("X-User-Id") Long actorUserId
+    ) {
+        return commissioningService.deEnergizeZone(zoneId, actorUserId);
+    }
 }

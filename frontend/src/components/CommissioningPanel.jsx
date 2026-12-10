@@ -176,15 +176,28 @@ export default function CommissioningPanel({
     setShowNewModal(true);
   };
 
-  // Compute Zone Energized status strictly from validated HV tests
-  const isZoneEnergized = (zone) => {
-    return testPacks.some(
+  // Zone commissioning lifecycle resolver (TESTING -> PASSED / ENERGIZED -> COMPLETED)
+  const getZoneLifecycleStatus = (zone) => {
+    const dbStatus = (zone.hazardState || zone.safetyStatus || zone.energizationStatus || '').toUpperCase();
+    if (dbStatus === 'COMPLETED') return 'COMPLETED';
+
+    const zoneTests = testPacks.filter((t) => String(t.zoneId) === String(zone.id));
+    if (zoneTests.length === 0) return 'TESTING';
+
+    const hasPassedHv = zoneTests.some(
       (t) =>
-        String(t.zoneId) === String(zone.id) &&
         (t.triggersEnergized || t.triggersEnergization || t.isHvEnergization) &&
         getEffectiveStatus(t, testPacks) === 'PASSED'
     );
+    if (hasPassedHv) return 'ENERGIZED';
+
+    const allPassed = zoneTests.every((t) => getEffectiveStatus(t, testPacks) === 'PASSED');
+    if (allPassed) return 'PASSED';
+
+    return 'TESTING';
   };
+
+  const isZoneEnergized = (zone) => getZoneLifecycleStatus(zone) === 'ENERGIZED';
 
   // Top KPI Metrics
   const metrics = useMemo(() => {
@@ -208,7 +221,8 @@ export default function CommissioningPanel({
     return zones
       .filter((z) => {
         if (zoneFilter && String(z.id) !== String(zoneFilter)) return false;
-        if (quickFilter === 'ENERGIZED' && !isZoneEnergized(z)) return false;
+        if (quickFilter === 'ENERGIZED' && getZoneLifecycleStatus(z) !== 'ENERGIZED') return false;
+        if (quickFilter === 'COMPLETED' && getZoneLifecycleStatus(z) !== 'COMPLETED') return false;
         return true;
       })
       .map((z) => {
@@ -225,7 +239,7 @@ export default function CommissioningPanel({
           })
           .sort((a, b) => (a.sequenceOrder || 0) - (b.sequenceOrder || 0));
 
-        return { zone: z, tests: filteredTests, energized: isZoneEnergized(z) };
+        return { zone: z, tests: filteredTests, lifecycleStatus: getZoneLifecycleStatus(z) };
       })
       .filter((p) => {
         if (p.tests.length === 0) return false;
@@ -339,6 +353,27 @@ export default function CommissioningPanel({
         body: { result: 'PASSED', notes: 'Witness signed off via T&C Command Center' },
       });
       onToast?.('success', 'Test PASSED', `${selectedTest.testCode} signed off & passed.`);
+      await onRefresh?.();
+    } catch (err) {
+      onToast?.('error', `${err.status} ${err.error}`, err.message);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDeEnergizeZone = async (zone) => {
+    const confirmed = window.confirm(
+      `Confirm de-energization for ${zone.zoneCode} (${zone.zoneName})?\n\nThis will switch the zone from ENERGIZED (25kV LIVE) to COMPLETED and close out the T&C lifecycle.`
+    );
+    if (!confirmed) return;
+
+    setBusyAction(true);
+    try {
+      await apiRequest(`/tc/tests/zones/${zone.id}/de-energize`, {
+        method: 'POST',
+        userId: activeUserId,
+      });
+      onToast?.('success', 'Zone De-energized', `${zone.zoneCode} marked COMPLETED.`);
       await onRefresh?.();
     } catch (err) {
       onToast?.('error', `${err.status} ${err.error}`, err.message);
@@ -501,6 +536,7 @@ export default function CommissioningPanel({
               { id: 'IN_PROGRESS', label: 'In Progress' },
               { id: 'BLOCKED', label: 'Blocked' },
               { id: 'ENERGIZED', label: 'Energized' },
+              { id: 'COMPLETED', label: 'Completed' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -540,7 +576,7 @@ export default function CommissioningPanel({
               No commissioning test packs match the current filters.
             </div>
           ) : (
-            zonePipelines.map(({ zone, tests: pipelineTests, energized }) => (
+            zonePipelines.map(({ zone, tests: pipelineTests, lifecycleStatus }) => (
               <div
                 key={zone.id}
                 className="rounded-xl bg-white border border-slate-200 p-4 shadow-2xs space-y-3"
@@ -555,15 +591,41 @@ export default function CommissioningPanel({
                       {zone.levelName || 'Underground'} · {zone.roomNo || zone.corridorSection || 'Corridor 1'}
                     </div>
                   </div>
-                  {energized ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
-                      <Zap className="w-3.5 h-3.5" /> ENERGIZED (25kV LIVE)
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-                      <ShieldCheck className="w-3.5 h-3.5" /> SAFE (De-energized)
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {lifecycleStatus === 'ENERGIZED' && (
+                      <>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold">
+                          <Zap className="w-3.5 h-3.5" /> ENERGIZED (25kV LIVE)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => handleDeEnergizeZone(zone)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          De-energize &amp; Complete
+                        </button>
+                      </>
+                    )}
+
+                    {lifecycleStatus === 'COMPLETED' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> COMPLETED (De-energized)
+                      </span>
+                    )}
+
+                    {lifecycleStatus === 'PASSED' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> PASSED (All Gates Clear)
+                      </span>
+                    )}
+
+                    {lifecycleStatus === 'TESTING' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
+                        <ShieldCheck className="w-3.5 h-3.5" /> SAFE (De-energized)
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Horizontal Domino Chain */}
