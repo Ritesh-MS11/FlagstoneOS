@@ -1,320 +1,338 @@
-import { useMemo } from 'react';
-import {
-  Zap,
-  Lock,
-  CheckCircle2,
-  AlertTriangle,
-  Users,
-  Layers,
-  ArrowRight,
-  ShieldAlert,
-} from 'lucide-react';
+const normalizeStatus = (val) => String(val || '').trim().toUpperCase();
 
-function handoverBadge(status) {
-  switch (status) {
-    case 'APPROVED':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    case 'BLOCKED':
-      return 'bg-rose-50 text-rose-700 border-rose-200';
-    case 'READY':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
-    default:
-      return 'bg-slate-100 text-slate-700 border-slate-200';
-  }
-}
+const isHandoverBlocked = (zone) => {
+  const status = normalizeStatus(zone.handoverStatus || zone.status);
+  return status === 'BLOCKED' || status === 'REJECTED' || status === 'ON_HOLD';
+};
 
-function hazardBadge(state) {
-  switch (state) {
-    case 'ENERGIZED':
-      return 'bg-amber-100 text-amber-900 border-amber-400';
-    case 'LOCKED_OUT':
-      return 'bg-rose-50 text-rose-700 border-rose-300';
-    default:
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  }
-}
+const isZoneEnergized = (zone) => {
+  const hazard = normalizeStatus(zone.hazardState || zone.safetyStatus || zone.energizationStatus);
+  return hazard === 'ENERGIZED' || hazard.includes('25KV') || hazard.includes('LIVE');
+};
+
+const isZoneCompleted = (zone) => {
+  const hazard = normalizeStatus(zone.hazardState || zone.safetyStatus || zone.energizationStatus);
+  return hazard === 'COMPLETED';
+};
+
+// Sort zones physically along the corridor by chainage (e.g., Ch. 04+200 -> 04+450 -> 05+100)
+const parseChainage = (locationText = '') => {
+  const match = locationText.match(/(\d+)\+(\d+)/);
+  if (!match) return Number.MAX_SAFE_INTEGER;
+  return parseInt(match[1], 10) * 1000 + parseInt(match[2], 10);
+};
 
 export default function OverviewPanel({
-  zones,
-  handovers,
-  meetings,
-  tests,
-  permits,
+  zones = [],
+  tests = [],
   onNavigate,
 }) {
-  const kpis = useMemo(() => {
-    const blockedHandovers = handovers.filter(
-      (h) => h.status !== 'APPROVED' && h.status !== 'OVERRIDDEN' && !!h.blockReason
-    ).length;
-    const energizedZones = zones.filter((z) => z.hazardState === 'ENERGIZED').length;
-    const activePermits = permits.filter((p) => p.status === 'ACTIVE');
-    const activeCrewCount = activePermits.reduce((sum, p) => sum + (p.crewCount || 1), 0);
-    const conflictPermits = permits.filter((p) => p.status === 'CONFLICT_BLOCKED').length;
-    const openDraftMeetings = meetings.filter((m) => m.status !== 'LOCKED').length;
-    const passedTests = tests.filter((t) => t.status === 'PASSED').length;
+  const sortedZones = [...zones]
+    .map((z) => {
+      const zoneTests = tests.filter((t) => String(t.zoneId) === String(z.id));
+      const tcPassedCount = zoneTests.filter((t) => normalizeStatus(t.status) === 'PASSED').length;
+      const tcTotalCount = zoneTests.length;
+      return {
+        ...z,
+        tcPassedCount,
+        tcTotalCount,
+      };
+    })
+    .sort(
+      (a, b) =>
+        parseChainage(a.corridorSection || a.corridor || a.location) -
+        parseChainage(b.corridorSection || b.corridor || b.location)
+    );
 
-    return {
-      totalZones: zones.length,
-      blockedHandovers,
-      energizedZones,
-      activePermitsCount: activePermits.length,
-      activeCrewCount,
-      conflictPermits,
-      openDraftMeetings,
-      passedTests,
-      totalTests: tests.length,
-    };
-  }, [zones, handovers, meetings, tests, permits]);
+  const blockedHandovers = sortedZones.filter(isHandoverBlocked);
+  const energizedZones = sortedZones.filter(isZoneEnergized);
+  const completedZones = sortedZones.filter(isZoneCompleted);
+  const pendingTcZones = sortedZones.filter((z) => z.tcTotalCount > 0 && z.tcPassedCount < z.tcTotalCount);
 
-  // Build live bottleneck & interlock alerts across Engines 1, 3, and 4
-  const bottlenecks = useMemo(() => {
-    const alerts = [];
-
-    zones
-      .filter((z) => z.hazardState === 'ENERGIZED')
-      .forEach((z) => {
-        alerts.push({
-          id: `energized-${z.id}`,
-          severity: 'HIGH',
-          engine: 'Engine 3 -> Engine 4',
-          title: `${z.zoneCode} is LIVE ENERGIZED`,
-          detail: `${z.zoneName} (${z.roomNo}) is energized; new room access permits are automatically blocked.`,
-          targetTab: 'commissioning',
-        });
-      });
-
-    permits
-      .filter((p) => p.status === 'CONFLICT_BLOCKED')
-      .forEach((p) => {
-        alerts.push({
-          id: `ptw-${p.id}`,
-          severity: 'HIGH',
-          engine: 'Engine 4: PTW',
-          title: `${p.permitCode} Conflict Blocked`,
-          detail: p.conflictReason || `Permit blocked in ${p.zoneCode}.`,
-          targetTab: 'permits',
-        });
-      });
-
-    handovers
-      .filter((h) => h.status !== 'APPROVED' && h.status !== 'OVERRIDDEN' && (h.blockReason || h.liveDelayDays > 0))
-      .forEach((h) => {
-        alerts.push({
-          id: `ho-${h.id}`,
-          severity: h.liveDelayDays > 0 ? 'HIGH' : 'MEDIUM',
-          engine: 'Engine 1: Handovers',
-          title: `${h.zoneCode} (${h.fromDiscipline} -> ${h.toDiscipline})`,
-          detail: h.blockReason || `Overdue by +${h.liveDelayDays} day(s) against planned access date.`,
-          targetTab: 'handovers',
-        });
-      });
-
-    tests
-      .filter((t) => t.status === 'FAILED')
-      .forEach((t) => {
-        alerts.push({
-          id: `tc-${t.id}`,
-          severity: 'MEDIUM',
-          engine: 'Engine 3: T&C',
-          title: `${t.testCode} FAILED — Retest Required`,
-          detail: t.testNotes || `${t.openSnagCount} open snag(s) pending rectification.`,
-          targetTab: 'commissioning',
-        });
-      });
-
-    return alerts;
-  }, [zones, handovers, tests, permits]);
+  // Build Exception-Only Action Panel items (only Red & Amber items)
+  const exceptions = [
+    ...blockedHandovers.map((z) => ({
+      id: `ho-${z.id}`,
+      severity: 'CRITICAL',
+      engine: 'Engine 1 · Handover',
+      targetTab: 'handovers',
+      zoneCode: z.zoneCode,
+      title: `${z.zoneName} handover is BLOCKED`,
+      meta: `Custody: ${z.currentCustodyDiscipline || 'Unassigned'} · ${z.levelName || z.corridorSection || ''}`,
+    })),
+    ...energizedZones.map((z) => ({
+      id: `hv-${z.id}`,
+      severity: 'CRITICAL',
+      engine: 'Engine 3 · 25kV Hazard',
+      targetTab: 'commissioning',
+      zoneCode: z.zoneCode,
+      title: `${z.zoneName} is ENERGIZED (25kV LIVE)`,
+      meta: `Active HV Interlock · Custody: ${z.currentCustodyDiscipline || 'SYSTEMS'}`,
+    })),
+    ...pendingTcZones.map((z) => ({
+      id: `tc-${z.id}`,
+      severity: 'WARNING',
+      engine: 'Engine 3 · T&C',
+      targetTab: 'commissioning',
+      zoneCode: z.zoneCode,
+      title: `${z.zoneName} has pending T&C gates (${z.tcPassedCount}/${z.tcTotalCount} Passed)`,
+      meta: `Custody: ${z.currentCustodyDiscipline || 'MEP'} · ${z.levelName || ''}`,
+    })),
+  ];
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-base font-bold text-slate-900">Executive Overview</h2>
-        <p className="text-xs text-slate-500">
-          Live site custody, hazard interlocks, commissioning progress, and control-room occupancy across all zones.
-        </p>
-      </div>
-
-      {/* Live KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-blue-600" /> Tracked Zones
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900">{kpis.totalZones}</div>
+    <div className="space-y-6">
+      {/* 1. Header & Slim Exception Strip */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Executive Overview</h1>
+          <p className="text-sm text-slate-500">
+            Corridor spatial status, active custody, and site exceptions across all tracked zones.
+          </p>
         </div>
 
-        <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-rose-600" /> Blocked Handovers
-          </div>
-          <div className={`mt-1.5 text-2xl font-bold ${kpis.blockedHandovers > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
-            {kpis.blockedHandovers}
-          </div>
-        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+              blockedHandovers.length > 0
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-slate-50 text-slate-500 border-slate-200'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${blockedHandovers.length > 0 ? 'bg-rose-600' : 'bg-slate-300'}`} />
+            {blockedHandovers.length} Blocked {blockedHandovers.length === 1 ? 'Handover' : 'Handovers'}
+          </span>
 
-        <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-600" /> Energized Zones
-          </div>
-          <div className={`mt-1.5 text-2xl font-bold ${kpis.energizedZones > 0 ? 'text-amber-700' : 'text-slate-800'}`}>
-            {kpis.energizedZones}
-          </div>
-        </div>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+              energizedZones.length > 0
+                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                : 'bg-slate-50 text-slate-500 border-slate-200'
+            }`}
+          >
+            ⚡ {energizedZones.length} Active 25kV
+          </span>
 
-        <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <Users className="w-3.5 h-3.5 text-emerald-600" /> Active PTW Crews
-          </div>
-          <div className="mt-1.5 flex items-baseline gap-1.5">
-            <span className="text-2xl font-bold text-emerald-700">{kpis.activePermitsCount}</span>
-            <span className="text-xs text-slate-500">({kpis.activeCrewCount} pax)</span>
-          </div>
-        </div>
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+              pendingTcZones.length > 0
+                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                : 'bg-slate-50 text-slate-500 border-slate-200'
+            }`}
+          >
+            {pendingTcZones.length} Pending T&amp;C
+          </span>
 
-        <div className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" /> T&amp;C Passed
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-slate-900">
-            {kpis.passedTests}
-            <span className="text-sm font-medium text-slate-400"> / {kpis.totalTests}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Master Zone Status Table (Shared Live Zone Spine) */}
-      <div className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              Master Zone Status Table (Shared Live Zone Spine)
-            </h3>
-          </div>
-          <span className="text-[11px] text-slate-500">
-            Real-time state synchronized across Engines 1, 3 &amp; 4
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            ✓ {completedZones.length} {completedZones.length === 1 ? 'Zone' : 'Zones'} Completed
           </span>
         </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-white border-b border-slate-200 text-slate-500 uppercase text-[10px] tracking-wider">
-              <tr>
-                <th className="px-4 py-2.5 font-semibold">Zone Code</th>
-                <th className="px-4 py-2.5 font-semibold">Room / Location</th>
-                <th className="px-4 py-2.5 font-semibold">Level / Room / Grid</th>
-                <th className="px-4 py-2.5 font-semibold">Custody</th>
-                <th className="px-4 py-2.5 font-semibold">Handover Status</th>
-                <th className="px-4 py-2.5 font-semibold">Hazard State</th>
-                <th className="px-4 py-2.5 font-semibold">Active T&amp;C</th>
-                <th className="px-4 py-2.5 font-semibold">Active PTW</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {zones.map((z) => {
-                const zoneTests = tests.filter((t) => t.zoneId === z.id);
-                const activeTest = zoneTests.find((t) => t.status === 'IN_PROGRESS');
-                const activePtw = permits.filter((p) => p.zoneId === z.id && p.status === 'ACTIVE');
-
-                return (
-                  <tr key={z.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {z.zoneCode}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-slate-900">{z.zoneName}</div>
-                      <div className="text-[11px] text-slate-500">{z.corridorSection}</div>
-                    </td>
-                    <td className="px-4 py-3 text-slate-600 whitespace-nowrap font-mono text-[11px]">
-                      {z.levelName} &bull; {z.roomNo} &bull; {z.gridNo}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold text-[11px]">
-                        {z.currentCustodyDiscipline}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${handoverBadge(z.handoverStatus)}`}>
-                        {z.handoverStatus}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold border ${hazardBadge(z.hazardState)}`}>
-                        {z.hazardState === 'ENERGIZED' && <Zap className="w-3 h-3 animate-pulse" />}
-                        {z.hazardState}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                      {activeTest ? (
-                        <span className="font-mono text-[11px] font-semibold text-blue-700">
-                          {activeTest.testCode} (LIVE)
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">
-                          {zoneTests.filter((t) => t.status === 'PASSED').length}/{zoneTests.length} Passed
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {activePtw.length > 0 ? (
-                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {activePtw.length} Crew Inside
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Clear</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
       </div>
 
-      {/* Live Bottleneck & Interlock Feed */}
-      <div className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-            <ShieldAlert className="w-4 h-4 text-amber-600" />
-            Live Bottleneck &amp; Interlock Feed ({bottlenecks.length})
-          </h3>
-        </div>
-
-        {bottlenecks.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-500">
-            All zones are clear — no active interlocks, blocked handovers, or failed tests.
+      {/* 2. Split Main View: Corridor Spatial Spine (Left) + Active Exceptions & Blockers (Right) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* LEFT (65% / 8 cols): Corridor Spatial Spine */}
+        <div className="xl:col-span-8 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-5 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Corridor Spatial Spine
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Zones ordered physically by chainage along the alignment
+              </p>
+            </div>
+            <span className="text-xs font-medium text-slate-500">
+              {sortedZones.length} Tracked Zones
+            </span>
           </div>
-        ) : (
-          <div className="divide-y divide-slate-200">
-            {bottlenecks.map((b) => (
-              <div key={b.id} className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle
-                    className={`w-4 h-4 shrink-0 mt-0.5 ${
-                      b.severity === 'HIGH' ? 'text-rose-600' : 'text-amber-600'
-                    }`}
+
+          {/* Connected Vertical Rail */}
+          <div className="relative pl-6 space-y-4 before:content-[''] before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-slate-200">
+            {sortedZones.map((zone) => {
+              const blocked = isHandoverBlocked(zone);
+              const energized = isZoneEnergized(zone);
+              const completed = isZoneCompleted(zone);
+              const passed = zone.tcPassedCount ?? 0;
+              const total = zone.tcTotalCount ?? 0;
+              const pct = total > 0 ? Math.round((passed / total) * 100) : 0;
+
+              const nodeColor = blocked
+                ? 'border-l-rose-500 bg-rose-50/20'
+                : energized
+                ? 'border-l-amber-500 bg-amber-50/20'
+                : completed
+                ? 'border-l-indigo-500 bg-white'
+                : 'border-l-emerald-500 bg-white';
+
+              const dotColor = blocked
+                ? 'bg-rose-500 ring-rose-100'
+                : energized
+                ? 'bg-amber-500 ring-amber-100'
+                : completed
+                ? 'bg-indigo-500 ring-indigo-100'
+                : 'bg-emerald-500 ring-emerald-100';
+
+              return (
+                <div key={zone.id} className="relative">
+                  {/* Corridor Rail Node Dot */}
+                  <span
+                    className={`absolute -left-[22px] top-5 w-3.5 h-3.5 rounded-full ring-4 ${dotColor}`}
                   />
-                  <div className="text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{b.title}</span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">
-                        {b.engine}
+
+                  <div
+                    className={`border border-slate-200 border-l-4 ${nodeColor} rounded-xl p-4 transition hover:shadow-sm`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                            {zone.zoneCode}
+                          </span>
+                          <span className="text-xs font-semibold text-slate-500">
+                            {zone.corridorSection || ''}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900 mt-1">{zone.zoneName}</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {zone.levelName} · {zone.roomNo} · {zone.gridNo}
+                        </p>
+                      </div>
+
+                      {/* Custody Badge */}
+                      <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 text-[11px] font-bold uppercase tracking-wide">
+                        Custody: {zone.currentCustodyDiscipline || 'N/A'}
                       </span>
                     </div>
-                    <p className="text-slate-600 mt-0.5">{b.detail}</p>
+
+                    {/* Compact Cross-Engine Status Strip */}
+                    <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                      {/* Handover */}
+                      <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                        <span className="text-[11px] font-semibold uppercase text-slate-400">
+                          Handover
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                            blocked
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {normalizeStatus(zone.handoverStatus || 'APPROVED')}
+                        </span>
+                      </div>
+
+                      {/* Hazard / Lifecycle */}
+                      <div className="flex items-center justify-between sm:justify-start sm:gap-2">
+                        <span className="text-[11px] font-semibold uppercase text-slate-400">
+                          Hazard
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                            energized
+                              ? 'bg-amber-100 text-amber-800'
+                              : completed
+                              ? 'bg-indigo-100 text-indigo-700'
+                              : 'bg-emerald-100 text-emerald-700'
+                          }`}
+                        >
+                          {normalizeStatus(zone.hazardState || 'SAFE')}
+                        </span>
+                      </div>
+
+                      {/* T&C Progress */}
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                          <span>T&amp;C Gates</span>
+                          <span>
+                            {passed}/{total} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              pct === 100 ? 'bg-emerald-500' : 'bg-amber-500'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
-
-                <button
-                  onClick={() => onNavigate(b.targetTab)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer"
-                >
-                  Inspect <ArrowRight className="w-3 h-3" />
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
-        )}
+        </div>
+
+        {/* RIGHT (35% / 4 cols): Active Exceptions & Blockers */}
+        <div className="xl:col-span-4 bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Active Exceptions &amp; Blockers
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Items requiring immediate attention
+              </p>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                exceptions.length > 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-emerald-100 text-emerald-700'
+              }`}
+            >
+              {exceptions.length}
+            </span>
+          </div>
+
+          {exceptions.length === 0 ? (
+            <div className="py-10 text-center text-xs text-slate-500">
+              No active blockers, hazards, or stalled gates across the corridor.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {exceptions.map((item) => (
+                <div
+                  key={item.id}
+                  className={`p-3.5 rounded-xl border ${
+                    item.severity === 'CRITICAL'
+                      ? 'bg-rose-50/60 border-rose-200'
+                      : 'bg-amber-50/60 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`text-[10px] font-bold uppercase tracking-wider ${
+                        item.severity === 'CRITICAL' ? 'text-rose-700' : 'text-amber-700'
+                      }`}
+                    >
+                      {item.engine}
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-slate-700 bg-white/80 px-1.5 py-0.5 rounded border border-slate-200">
+                      {item.zoneCode}
+                    </span>
+                  </div>
+
+                  <p className="text-xs font-bold text-slate-900 mt-1.5">{item.title}</p>
+                  <p className="text-[11px] text-slate-600 mt-1">{item.meta}</p>
+
+                  {typeof onNavigate === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate(item.targetTab)}
+                      className="mt-2.5 text-[11px] font-semibold text-slate-900 hover:underline cursor-pointer"
+                    >
+                      Inspect in Engine →
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
