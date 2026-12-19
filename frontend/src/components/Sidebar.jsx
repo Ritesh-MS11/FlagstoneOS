@@ -10,27 +10,36 @@ import {
   Calendar,
   ListChecks,
   Menu,
+  LogOut,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../config/permissions';
 
 const NAV_ITEMS = [
-  { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard },
-  { id: 'handovers', label: 'Room Handovers', icon: DoorOpen },
+  { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard, permission: 'view:executive' },
+  { id: 'handovers', label: 'Room Handovers', icon: DoorOpen, permission: null },
   {
     id: 'mom',
     label: 'Live MoM',
     icon: FileText,
+    permission: null,
     children: [
       { id: 'mom-calendar', label: 'Meeting Calendar', icon: Calendar },
       { id: 'mom-points', label: 'Meeting Points', icon: ListChecks },
     ],
   },
-  { id: 'commissioning', label: 'T&C Domino', icon: Cpu },
-  { id: 'permits', label: 'Work Permits (PTW)', icon: ShieldCheck },
-  { id: 'governance', label: 'Governance & Audit', icon: SlidersHorizontal },
+  { id: 'commissioning', label: 'T&C Domino', icon: Cpu, permission: null },
+  { id: 'permits', label: 'Work Permits (PTW)', icon: ShieldCheck, permission: null },
+  { id: 'governance', label: 'Governance & Audit', icon: SlidersHorizontal, permission: 'view:audit' },
 ];
 
 export default function Sidebar({ activePage, onSelectPage, collapsed, onToggleCollapse }) {
   const [hoveredGroup, setHoveredGroup] = useState(null);
+  const { user, logout } = useAuth();
+
+  const visibleItems = NAV_ITEMS.filter(
+    (item) => !item.permission || can(user, item.permission)
+  );
 
   return (
     <aside
@@ -55,7 +64,7 @@ export default function Sidebar({ activePage, onSelectPage, collapsed, onToggleC
       </div>
 
       <nav className="flex-1 py-3 px-2 space-y-1">
-        {NAV_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const hasChildren = Boolean(item.children?.length);
           const isGroupActive = hasChildren
@@ -146,6 +155,25 @@ export default function Sidebar({ activePage, onSelectPage, collapsed, onToggleC
           );
         })}
       </nav>
+
+      {user && (
+        <div className="p-3 border-t border-slate-200 flex items-center justify-between gap-2">
+          {!collapsed && (
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 truncate">{user.name}</div>
+              <div className="text-[11px] font-mono text-slate-500 truncate">{user.role}</div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={logout}
+            title="Logout"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

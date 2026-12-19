@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from './api/client';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { can } from './config/permissions';
+import LoginPage from './pages/LoginPage';
 import TopBar from './components/TopBar';
 import Sidebar from './components/Sidebar';
 import ToastBanner from './components/ToastBanner';
@@ -11,12 +14,13 @@ import CommissioningPanel from './components/CommissioningPanel';
 import PermitPanel from './components/PermitPanel';
 import GovernancePanel from './components/GovernancePanel';
 
-export default function App() {
-  const [activePage, setActivePage] = useState('overview');
+function AppShell() {
+  const { user } = useAuth();
+  const [activePage, setActivePage] = useState(() => user?.defaultRoute || 'overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [selectedMeetingId, setSelectedMeetingId] = useState(null);
 
-  const [activeUserId, setActiveUserId] = useState(3);
+  const [activeUserId, setActiveUserId] = useState(() => user?.numericId || 3);
   const [syncing, setSyncing] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -67,6 +71,25 @@ export default function App() {
     setActivePage('mom-points');
   };
 
+  if (!user) {
+    return (
+      <LoginPage
+        onLoginSuccess={(loggedInUser) => {
+          setActivePage(loggedInUser.defaultRoute || 'overview');
+          if (loggedInUser.numericId) {
+            setActiveUserId(loggedInUser.numericId);
+          }
+        }}
+      />
+    );
+  }
+
+  const effectivePage =
+    (activePage === 'overview' && !can(user, 'view:executive')) ||
+    (activePage === 'governance' && !can(user, 'view:audit'))
+      ? user.defaultRoute || 'handovers'
+      : activePage;
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
       <TopBar
@@ -78,7 +101,7 @@ export default function App() {
 
       <div className="flex flex-1 min-h-0">
         <Sidebar
-          activePage={activePage}
+          activePage={effectivePage}
           onSelectPage={setActivePage}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
@@ -86,7 +109,7 @@ export default function App() {
 
         <main className="flex-1 min-w-0 p-6 overflow-x-auto">
           <div className="max-w-7xl mx-auto">
-            {activePage === 'overview' && (
+            {effectivePage === 'overview' && (
               <OverviewPanel
                 zones={zones}
                 handovers={handovers}
@@ -97,7 +120,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'handovers' && (
+            {effectivePage === 'handovers' && (
               <HandoverPanel
                 handovers={handovers}
                 zones={zones}
@@ -107,7 +130,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'mom-calendar' && (
+            {effectivePage === 'mom-calendar' && (
               <MeetingCalendarView
                 meetings={meetings}
                 selectedMeetingId={selectedMeetingId}
@@ -115,7 +138,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'mom-points' && (
+            {effectivePage === 'mom-points' && (
               <MeetingPanel
                 meetings={meetings}
                 zones={zones}
@@ -126,7 +149,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'commissioning' && (
+            {effectivePage === 'commissioning' && (
               <CommissioningPanel
                 tests={tests}
                 zones={zones}
@@ -136,7 +159,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'permits' && (
+            {effectivePage === 'permits' && (
               <PermitPanel
                 permits={permits}
                 zones={zones}
@@ -146,7 +169,7 @@ export default function App() {
               />
             )}
 
-            {activePage === 'governance' && (
+            {effectivePage === 'governance' && (
               <GovernancePanel
                 toggles={toggles}
                 auditLog={auditLog}
@@ -161,5 +184,13 @@ export default function App() {
 
       <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
   );
 }
