@@ -78,7 +78,7 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
     [handovers]
   );
 
-  const statusOptions = ['BLOCKED', 'REQUESTED', 'APPROVED', 'REJECTED', 'OVERRIDDEN'];
+  const statusOptions = ['BLOCKED', 'REQUESTED', 'APPROVED', 'RECTIFICATION_REQUIRED', 'OVERRIDDEN'];
 
   const filteredHandovers = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -133,7 +133,15 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
       if (filters.delay === 'DELAYED_LIVE' && !(delayDays > 0 && !isFinal)) return false;
       if (filters.delay === 'DELAYED_FINAL' && !(delayDays > 0 && isFinal)) return false;
 
-      if (filters.status && h.status !== filters.status) return false;
+      if (filters.status) {
+        if (filters.status === 'BLOCKED') {
+          if (h.status !== 'BLOCKED' && (isFinal || !h.blockReason)) return false;
+        } else if (filters.status === 'RECTIFICATION_REQUIRED' || filters.status === 'REJECTED') {
+          if (h.status !== 'RECTIFICATION_REQUIRED' && h.status !== 'REJECTED') return false;
+        } else if (h.status !== filters.status) {
+          return false;
+        }
+      }
 
       return true;
     });

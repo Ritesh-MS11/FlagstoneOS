@@ -29,7 +29,8 @@ export async function apiRequest(path, { method = 'GET', body, userId } = {}) {
   });
 
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/auth/')) {
+    const hasToken = Boolean(localStorage.getItem('flagstone_token'));
+    if ((res.status === 401 || (res.status === 403 && !hasToken)) && !path.startsWith('/auth/')) {
       localStorage.removeItem('flagstone_token');
       localStorage.removeItem('flagstone_user');
       window.location.reload();
