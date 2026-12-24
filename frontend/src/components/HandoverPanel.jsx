@@ -702,7 +702,7 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
                                     onClick={() => setOverrideTarget(h)}
                                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-semibold cursor-pointer"
                                   >
-                                    <ShieldAlert className="w-3.5 h-3.5" /> Tier 4+ Override Gate
+                                    <ShieldAlert className="w-3.5 h-3.5" /> Director Override Gate
                                   </button>
                                 </div>
                               )}
@@ -835,7 +835,7 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
 
       <OverrideModal
         isOpen={!!overrideTarget}
-        title="Engine 1: Tier 4+ Handover Override"
+        title="Engine 1: Project Director Handover Override"
         description={
           overrideTarget
             ? `Bypass readiness gate-blockers and force custody transfer to ${overrideTarget.toDiscipline}.`

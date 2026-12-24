@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Download, Search, ShieldCheck, Sliders } from 'lucide-react';
 import { apiRequest } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../config/permissions';
 
 export default function GovernancePanel({ toggles, auditLog, activeUserId, onRefresh, onToast }) {
+  const { user } = useAuth();
+  const canModifyAutomation = can(user, 'manage:automation');
   const [engineFilter, setEngineFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -67,7 +71,9 @@ export default function GovernancePanel({ toggles, auditLog, activeUserId, onRef
             Automation Rules Matrix (Opt-In / Manual Control)
           </h2>
           <p className="text-xs text-slate-500">
-            Tier 4+ leads can switch any automated interlock rule ON or OFF in real time. All changes are logged below.
+            {canModifyAutomation
+              ? 'Project Directors can switch any automated interlock rule ON or OFF in real time. All changes are logged below.'
+              : 'Requires Project Director authority to modify automation toggles. All changes are logged below.'}
           </p>
         </div>
 
@@ -89,10 +95,18 @@ export default function GovernancePanel({ toggles, auditLog, activeUserId, onRef
 
               <button
                 onClick={() => handleToggle(t)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer transition border ${
-                  t.isEnabled
-                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300'
+                disabled={!canModifyAutomation}
+                title={
+                  canModifyAutomation
+                    ? 'Toggle automation rule'
+                    : 'Requires Project Director authority to modify automation toggles'
+                }
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold shrink-0 transition border ${
+                  !canModifyAutomation
+                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                    : t.isEnabled
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 cursor-pointer'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-300 cursor-pointer'
                 }`}
               >
                 {t.isEnabled ? 'ON' : 'OFF'}
@@ -111,7 +125,7 @@ export default function GovernancePanel({ toggles, auditLog, activeUserId, onRef
               Immutable Governance Audit Trail ({filteredAudit.length} Events)
             </h2>
             <p className="text-xs text-slate-500">
-              Newest-first append-only ledger of all approvals, locks, revocations, and Tier 4+ manual overrides.
+              Newest-first append-only ledger of all approvals, locks, revocations, and manual authority overrides.
             </p>
           </div>
 

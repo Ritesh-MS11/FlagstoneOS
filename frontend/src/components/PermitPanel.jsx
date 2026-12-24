@@ -211,7 +211,7 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
         userId: activeUserId,
         body: { justification },
       });
-      onToast('success', 'Conflict Overridden', `${overrideTarget.permitCode} approved via Tier 4+ override.`);
+      onToast('success', 'Conflict Overridden', `${overrideTarget.permitCode} approved via authority override.`);
       setOverrideTarget(null);
       onRefresh();
     } catch (err) {
@@ -779,7 +779,7 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
 
       <OverrideModal
         isOpen={!!overrideTarget}
-        title="Engine 4: Tier 4+ Permit Conflict Override"
+        title="Engine 4: Safety / PTW Permit Conflict Override"
         description={
           overrideTarget
             ? `Override conflict block on ${overrideTarget.permitCode} and force approval.`

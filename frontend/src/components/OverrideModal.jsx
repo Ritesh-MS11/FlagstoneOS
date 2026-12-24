@@ -28,7 +28,7 @@ export default function OverrideModal({
         <div className="px-5 py-3.5 border-b border-slate-200 bg-amber-50 flex items-center justify-between">
           <div className="flex items-center gap-2 text-amber-800 font-semibold text-sm">
             <ShieldAlert className="w-4 h-4 text-amber-600" />
-            {title || 'Tier 4+ Manual Override'}
+            {title || 'Manual Authority Override'}
           </div>
           <button onClick={onClose} className="text-slate-500 hover:text-slate-800 cursor-pointer">
             <X className="w-4 h-4" />

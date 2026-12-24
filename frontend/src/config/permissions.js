@@ -9,6 +9,7 @@ export const ROLE_PERMISSIONS = {
     'view:snags',
     'view:audit',
     'import:data',
+    'manage:automation',
   ],
   SAFETY_OFFICER: [
     'view:executive',
