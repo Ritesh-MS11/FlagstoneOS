@@ -17,6 +17,10 @@ export async function apiRequest(path, { method = 'GET', body, userId } = {}) {
   if (userId !== undefined && userId !== null) {
     headers['X-User-Id'] = String(userId);
   }
+  const token = localStorage.getItem('flagstone_token');
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
 
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
@@ -25,6 +29,11 @@ export async function apiRequest(path, { method = 'GET', body, userId } = {}) {
   });
 
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      localStorage.removeItem('flagstone_token');
+      localStorage.removeItem('flagstone_user');
+      window.location.reload();
+    }
     let errData = {};
     try {
       errData = await res.json();

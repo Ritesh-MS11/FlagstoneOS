@@ -10,11 +10,12 @@ export default function LoginPage({ onLoginSuccess }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
   const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
   const isPasswordValid = password.trim().length > 0;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
 
@@ -23,28 +24,28 @@ export default function LoginPage({ onLoginSuccess }) {
       return;
     }
 
-    const matched = DEMO_ROLES.find(
-      (u) => u.email.toLowerCase() === email.trim().toLowerCase()
-    );
-
-    const activeUser = matched || {
-      id: 'USR-CUSTOM',
-      numericId: 1,
-      name: email.split('@')[0],
-      email: email.trim(),
-      role: 'PROJECT_DIRECTOR',
-      label: 'Authorized User',
-      department: 'Operations',
-      defaultRoute: 'overview',
-    };
-
-    login(activeUser);
-    onLoginSuccess?.(activeUser);
+    setLoading(true);
+    try {
+      const activeUser = await login(email.trim(), password);
+      onLoginSuccess?.(activeUser);
+    } catch (err) {
+      setError(err.message || 'Invalid email or password.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleDemoLogin = (demoUser) => {
-    login(demoUser);
-    onLoginSuccess?.(demoUser);
+  const handleDemoLogin = async (demoUser) => {
+    setError('');
+    setLoading(true);
+    try {
+      const activeUser = await login(demoUser.email, 'Flagstone@2026');
+      onLoginSuccess?.(activeUser);
+    } catch (err) {
+      setError(err.message || 'Demo login failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -57,14 +58,7 @@ export default function LoginPage({ onLoginSuccess }) {
             alt="Metro transit interior"
             className="absolute inset-0 w-full h-full object-cover"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/65 via-slate-950/15 to-slate-950/40 pointer-events-none" />
-
-          {/* Top-left Brand */}
-          <div className="relative z-10">
-            <span className="text-lg font-semibold text-white tracking-tight">
-              FlagstoneOS
-            </span>
-          </div>
+          <div className="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-slate-950/15 to-slate-950/40 pointer-events-none" />
         </div>
 
         {/* Right Auth Panel */}
@@ -157,9 +151,10 @@ export default function LoginPage({ onLoginSuccess }) {
 
                 <button
                   type="submit"
-                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors shadow-lg shadow-blue-600/20 cursor-pointer mt-2"
+                  disabled={loading}
+                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-semibold text-sm transition-colors shadow-lg shadow-blue-600/20 cursor-pointer mt-2"
                 >
-                  Sign In to Operations Console
+                  {loading ? 'Signing In...' : 'Sign In to Operations Console'}
                 </button>
 
                 <p className="text-center text-xs text-slate-400 pt-2">
