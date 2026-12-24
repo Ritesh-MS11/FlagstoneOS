@@ -5,7 +5,7 @@ const AuthContext = createContext(null);
 export const DEMO_ROLES = [
   {
     id: 'USR-001',
-    numericId: 1,
+    numericId: 4,
     name: 'R. Subramanian',
     email: 'director@flagstoneos.local',
     role: 'PROJECT_DIRECTOR',
@@ -15,7 +15,7 @@ export const DEMO_ROLES = [
   },
   {
     id: 'USR-002',
-    numericId: 2,
+    numericId: 3,
     name: 'K. Arvind',
     email: 'safety@flagstoneos.local',
     role: 'SAFETY_OFFICER',
@@ -25,7 +25,7 @@ export const DEMO_ROLES = [
   },
   {
     id: 'USR-003',
-    numericId: 3,
+    numericId: 2,
     name: 'S. Priya',
     email: 'engineer@flagstoneos.local',
     role: 'ENGINEER',
@@ -35,7 +35,7 @@ export const DEMO_ROLES = [
   },
   {
     id: 'USR-004',
-    numericId: 4,
+    numericId: 1,
     name: 'M. Karthik',
     email: 'mep.lead@flagstoneos.local',
     role: 'CONTRACTOR_MEP',

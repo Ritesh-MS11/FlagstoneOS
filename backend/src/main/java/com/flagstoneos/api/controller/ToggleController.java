@@ -53,7 +53,7 @@ public class ToggleController {
             throw new InsufficientAuthorityException("User account is inactive: " + actor.getFullName());
         }
         if (actor.getAuthorityTier() < 4) {
-            throw new InsufficientAuthorityException("Authority Tier 4+ required to modify automation toggles");
+            throw new InsufficientAuthorityException("Project Director authority required to modify automation toggles");
         }
 
         AutomationToggle toggle = toggleRepository.findById(key)
