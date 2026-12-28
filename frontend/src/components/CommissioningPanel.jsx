@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../config/permissions';
 import {
   AlertTriangle,
   ArrowRight,
@@ -103,6 +105,8 @@ export default function CommissioningPanel({
   onRefresh,
   onToast,
 }) {
+  const { user } = useAuth();
+  const canControlEnergization = can(user, 'control:energization');
   const testPacks = tests;
   const [selectedTestId, setSelectedTestId] = useState(null);
 
@@ -604,11 +608,20 @@ export default function CommissioningPanel({
                         </span>
                         <button
                           type="button"
-                          disabled={busyAction}
+                          disabled={busyAction || !canControlEnergization}
                           onClick={() => handleDeEnergizeZone(zone)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                          title={
+                            canControlEnergization
+                              ? 'De-energize & Complete'
+                              : 'Requires Safety / PTW Officer authority'
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                            canControlEnergization
+                              ? 'bg-slate-900 hover:bg-slate-800 text-white cursor-pointer disabled:opacity-50'
+                              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                          }`}
                         >
-                          De-energize &amp; Complete
+                          {canControlEnergization ? 'De-energize & Complete' : 'Locked (Safety Officer Only)'}
                         </button>
                       </>
                     )}

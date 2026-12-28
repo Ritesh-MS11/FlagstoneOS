@@ -63,8 +63,10 @@ function AppShell() {
   }, [showToast]);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    if (user) {
+      refreshAll();
+    }
+  }, [user, refreshAll]);
 
   const handleSelectMeetingFromCalendar = (meetingId) => {
     setSelectedMeetingId(meetingId);

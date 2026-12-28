@@ -27,9 +27,9 @@ public class RbacTestScenarioSeeder {
             GovernanceAuditRepository auditRepo
     ) {
         return args -> {
-            User director = userRepo.findByEmailIgnoreCase("director@cmrl.in").orElse(null);
-            User safety = userRepo.findByEmailIgnoreCase("safety@cmrl.in").orElse(null);
-            User contractor = userRepo.findByEmailIgnoreCase("contractor@cmrl.in").orElse(null);
+            User director = userRepo.findByEmailIgnoreCase("director@flagstone.io").orElse(null);
+            User safety = userRepo.findByEmailIgnoreCase("safety@flagstone.io").orElse(null);
+            User contractor = userRepo.findByEmailIgnoreCase("contractor@flagstone.io").orElse(null);
 
             if (director == null || safety == null || contractor == null) {
                 return;

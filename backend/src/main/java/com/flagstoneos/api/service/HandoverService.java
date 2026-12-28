@@ -135,7 +135,7 @@ public class HandoverService {
 
     @Transactional(noRollbackFor = GateBlockedException.class)
     public HandoverDetailDto approveHandover(Long handoverId, Long actorUserId, String proofNotes) {
-        User actor = loadActor(actorUserId, 3);
+        User actor = loadActor(actorUserId, 2);
         ZoneHandover handover = loadHandover(handoverId);
         Zone zone = loadZone(handover.getZoneId());
 
@@ -185,7 +185,7 @@ public class HandoverService {
 
     @Transactional
     public HandoverDetailDto rejectHandover(Long handoverId, Long actorUserId, RejectHandoverRequest req) {
-        User actor = loadActor(actorUserId, 3);
+        User actor = loadActor(actorUserId, 2);
         ZoneHandover handover = loadHandover(handoverId);
         Zone zone = loadZone(handover.getZoneId());
 
