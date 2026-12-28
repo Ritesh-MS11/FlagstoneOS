@@ -468,6 +468,9 @@ public class CommissioningService {
         GovernanceAudit audit = new GovernanceAudit();
         audit.setActorUserId(actor.getId());
         audit.setActorTier(actor.getAuthorityTier());
+        audit.setActorEmail(actor.getEmail());
+        audit.setActorName(actor.getFullName());
+        audit.setActorRole(com.flagstoneos.api.auth.Role.fromTier(actor.getAuthorityTier()).name());
         audit.setEngineName("ENGINE_3");
         audit.setEntityType(entityType);
         audit.setEntityId(entityId);
