@@ -191,7 +191,17 @@ export default function GovernancePanel({ toggles, auditLog, activeUserId, onRef
                     {a.entityType} #{a.entityId}
                   </td>
                   <td className="px-4 py-2.5 text-slate-700 whitespace-nowrap">
-                    User #{a.actorUserId} (Tier {a.actorTier})
+                    {a.actorName || a.actorEmail ? (
+                      <div>
+                        <div className="font-medium text-slate-900">{a.actorName || a.actorEmail}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {a.actorEmail && a.actorName ? `${a.actorEmail} • ` : ''}
+                          {a.actorRole}
+                        </div>
+                      </div>
+                    ) : (
+                      <span>User #{a.actorUserId} (Legacy Tier {a.actorTier})</span>
+                    )}
                   </td>
                   <td className="px-4 py-2.5 text-slate-700">{a.justification || '—'}</td>
                 </tr>

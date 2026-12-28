@@ -17,6 +17,15 @@ public class GovernanceAudit {
     @Column(name = "actor_tier", nullable = false)
     private Short actorTier;
 
+    @Column(name = "actor_email", length = 160)
+    private String actorEmail;
+
+    @Column(name = "actor_name", length = 120)
+    private String actorName;
+
+    @Column(name = "actor_role", length = 60)
+    private String actorRole;
+
     @Column(name = "engine_name", nullable = false, length = 40)
     private String engineName;
 
@@ -43,6 +52,15 @@ public class GovernanceAudit {
 
     public Short getActorTier() { return actorTier; }
     public void setActorTier(Short actorTier) { this.actorTier = actorTier; }
+
+    public String getActorEmail() { return actorEmail; }
+    public void setActorEmail(String actorEmail) { this.actorEmail = actorEmail; }
+
+    public String getActorName() { return actorName; }
+    public void setActorName(String actorName) { this.actorName = actorName; }
+
+    public String getActorRole() { return actorRole; }
+    public void setActorRole(String actorRole) { this.actorRole = actorRole; }
 
     public String getEngineName() { return engineName; }
     public void setEngineName(String engineName) { this.engineName = engineName; }

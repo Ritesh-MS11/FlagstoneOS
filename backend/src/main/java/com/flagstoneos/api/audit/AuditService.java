@@ -1,5 +1,6 @@
 package com.flagstoneos.api.audit;
 
+import com.flagstoneos.api.auth.Role;
 import com.flagstoneos.api.domain.GovernanceAudit;
 import com.flagstoneos.api.domain.User;
 import com.flagstoneos.api.repository.GovernanceAuditRepository;
@@ -28,8 +29,29 @@ public class AuditService {
         User actor = (actorEmail != null) ? userRepository.findByEmailIgnoreCase(actorEmail).orElse(null) : null;
 
         GovernanceAudit audit = new GovernanceAudit();
-        audit.setActorUserId(actor != null ? actor.getId() : 0L);
-        audit.setActorTier(actor != null ? actor.getAuthorityTier() : (short) 0);
+        if (actor != null) {
+            audit.setActorUserId(actor.getId());
+            audit.setActorTier(actor.getAuthorityTier());
+            audit.setActorEmail(actor.getEmail());
+            audit.setActorName(actor.getFullName());
+            audit.setActorRole(Role.fromTier(actor.getAuthorityTier()).name());
+        } else if (actorEmail != null && !"anonymousUser".equals(actorEmail)) {
+            audit.setActorUserId(0L);
+            audit.setActorTier((short) 0);
+            audit.setActorEmail(actorEmail);
+            audit.setActorRole(
+                    auth.getAuthorities().stream()
+                            .map(a -> a.getAuthority().replace("ROLE_", ""))
+                            .findFirst()
+                            .orElse("UNKNOWN")
+            );
+        } else {
+            audit.setActorUserId(0L);
+            audit.setActorTier((short) 0);
+            audit.setActorEmail("SYSTEM");
+            audit.setActorName("System");
+            audit.setActorRole("SYSTEM");
+        }
         audit.setEngineName(engineName);
         audit.setEntityType(entityType);
         audit.setEntityId(entityId != null ? entityId : 0L);

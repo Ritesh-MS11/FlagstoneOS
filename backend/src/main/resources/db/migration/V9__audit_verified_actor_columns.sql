@@ -1,0 +1,4 @@
+ALTER TABLE governance_audit
+    ADD COLUMN IF NOT EXISTS actor_email VARCHAR(160),
+    ADD COLUMN IF NOT EXISTS actor_name VARCHAR(120),
+    ADD COLUMN IF NOT EXISTS actor_role VARCHAR(60);
