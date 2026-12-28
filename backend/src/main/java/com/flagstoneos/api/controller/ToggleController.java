@@ -1,5 +1,6 @@
 package com.flagstoneos.api.controller;
 
+import com.flagstoneos.api.audit.AuditService;
 import com.flagstoneos.api.domain.AutomationToggle;
 import com.flagstoneos.api.domain.GovernanceAudit;
 import com.flagstoneos.api.domain.User;
@@ -23,16 +24,16 @@ public class ToggleController {
 
     private final AutomationToggleRepository toggleRepository;
     private final UserRepository userRepository;
-    private final GovernanceAuditRepository auditRepository;
+    private final AuditService auditService;
 
     public ToggleController(
             AutomationToggleRepository toggleRepository,
             UserRepository userRepository,
-            GovernanceAuditRepository auditRepository
+            AuditService auditService
     ) {
         this.toggleRepository = toggleRepository;
         this.userRepository = userRepository;
-        this.auditRepository = auditRepository;
+        this.auditService = auditService;
     }
 
     @GetMapping
@@ -64,16 +65,13 @@ public class ToggleController {
         toggle.setUpdatedAt(OffsetDateTime.now());
         AutomationToggle saved = toggleRepository.save(toggle);
 
-        GovernanceAudit audit = new GovernanceAudit();
-        audit.setActorUserId(actor.getId());
-        audit.setActorTier(actor.getAuthorityTier());
-        audit.setEngineName(toggle.getEngineName());
-        audit.setEntityType("AUTOMATION_TOGGLE");
-        audit.setEntityId(0L);
-        audit.setActionType("TOGGLE_UPDATED");
-        audit.setJustification(key + " set to " + request.enabled());
-        audit.setCreatedAt(OffsetDateTime.now());
-        auditRepository.save(audit);
+        auditService.record(
+                toggle.getEngineName(),
+                "AUTOMATION_TOGGLE",
+                0L,
+                "TOGGLE_UPDATED",
+                key + " set to " + request.enabled()
+        );
 
         return saved;
     }
