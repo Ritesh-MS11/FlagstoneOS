@@ -46,7 +46,7 @@ function AppShell() {
         apiRequest('/tc/tests'),
         apiRequest('/permits'),
         apiRequest('/toggles'),
-        apiRequest('/audit'),
+        can(user, 'view:audit') ? apiRequest('/audit') : Promise.resolve([]),
       ]);
       setZones(z || []);
       setHandovers(h || []);
