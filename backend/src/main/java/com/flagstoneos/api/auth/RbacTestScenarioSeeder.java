@@ -37,7 +37,7 @@ public class RbacTestScenarioSeeder {
 
             // 1. Seed RBAC Test Zones idempotently
             seedZoneIfMissing(zoneRepo, "STN-04-CONCOURSE", "Station 04 Concourse", "Corridor North", "B1 - Concourse", "RM-C04-01", "G-04", "CIVIL", "IN_PROGRESS", "SAFE");
-            seedZoneIfMissing(zoneRepo, "STN-02-PLATFORM", "Station 02 Platform (L&T MEP)", "Corridor Central", "B2 - Platform", "RM-P02-01", "G-02", "MEP", "IN_PROGRESS", "SAFE");
+            seedZoneIfMissing(zoneRepo, "STN-02-PLATFORM", "Station 02 Platform (MEP)", "Corridor Central", "B2 - Platform", "RM-P02-01", "G-02", "MEP", "IN_PROGRESS", "SAFE");
             seedZoneIfMissing(zoneRepo, "STN-09-DEPOT", "Station 09 Depot (Siemens Systems)", "Corridor South", "G - Depot", "RM-D09-01", "G-09", "SYSTEMS", "IN_PROGRESS", "SAFE");
 
             Zone z25kv1 = seedZoneIfMissing(zoneRepo, "ZONE-25KV-01", "25kV Traction Sub-Station 01", "Traction East", "B2 - Track Level", "RM-TR-01", "G-11", "TRACTION", "APPROVED", "SAFE");
@@ -45,8 +45,8 @@ public class RbacTestScenarioSeeder {
             seedZoneIfMissing(zoneRepo, "ZONE-25KV-03", "25kV Traction Sub-Station 03 (Ready)", "Traction Central", "B2 - Track Level", "RM-TR-03", "G-13", "TRACTION", "APPROVED", "SAFE");
 
             // 2. Seed PTW Test Scenarios idempotently
-            seedPermitIfMissing(permitRepo, "PTW-TEST-01", z25kv1.getId(), contractor.getId(), "L&T MEP Crew", "Cable tray termination", "REQUESTED");
-            seedPermitIfMissing(permitRepo, "PTW-TEST-02", z25kv2.getId(), contractor.getId(), "L&T HV Crew", "25kV busbar inspection", "ACTIVE");
+            seedPermitIfMissing(permitRepo, "PTW-TEST-01", z25kv1.getId(), contractor.getId(), "MEP Crew", "Cable tray termination", "REQUESTED");
+            seedPermitIfMissing(permitRepo, "PTW-TEST-02", z25kv2.getId(), contractor.getId(), "HV Crew", "25kV busbar inspection", "ACTIVE");
 
             // 3. Seed baseline Governance Audit entries if fewer than 3 exist
             if (auditRepo.count() < 3) {

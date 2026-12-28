@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { apiRequest } from '../api/client';
 
 const AuthContext = createContext(null);
@@ -44,7 +44,7 @@ export const DEMO_ROLES = [
   {
     id: 'USR-004',
     numericId: 1,
-    name: 'Suresh K (L&T)',
+    name: 'Suresh K',
     email: 'contractor@flagstone.io',
     role: 'CONTRACTOR_MEP',
     label: 'MEP Contractor',
@@ -56,12 +56,45 @@ export const DEMO_ROLES = [
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
-      const saved = localStorage.getItem('flagstone_user');
+      const saved = sessionStorage.getItem('flagstone_user');
       return saved ? JSON.parse(saved) : null;
     } catch {
       return null;
     }
   });
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel('flagstone_auth');
+
+    channel.onmessage = (event) => {
+      const { type, payload } = event.data || {};
+      if (type === 'REQUEST_SESSION') {
+        const token = sessionStorage.getItem('flagstone_token');
+        const savedUser = sessionStorage.getItem('flagstone_user');
+        if (token && savedUser) {
+          channel.postMessage({
+            type: 'SESSION_RESPONSE',
+            payload: { token, user: JSON.parse(savedUser) },
+          });
+        }
+      } else if (type === 'SESSION_RESPONSE' && !sessionStorage.getItem('flagstone_token')) {
+        sessionStorage.setItem('flagstone_token', payload.token);
+        sessionStorage.setItem('flagstone_user', JSON.stringify(payload.user));
+        setUser(payload.user);
+      } else if (type === 'LOGOUT') {
+        sessionStorage.removeItem('flagstone_token');
+        sessionStorage.removeItem('flagstone_user');
+        setUser(null);
+      }
+    };
+
+    if (!sessionStorage.getItem('flagstone_token')) {
+      channel.postMessage({ type: 'REQUEST_SESSION' });
+    }
+
+    return () => channel.close();
+  }, []);
 
   const login = async (email, password) => {
     const data = await apiRequest('/auth/login', {
@@ -72,16 +105,23 @@ export function AuthProvider({ children }) {
       ...data.user,
       defaultRoute: DEFAULT_ROUTE_BY_ROLE[data.user.role] || 'overview',
     };
-    localStorage.setItem('flagstone_token', data.token);
-    localStorage.setItem('flagstone_user', JSON.stringify(enrichedUser));
+    sessionStorage.setItem('flagstone_token', data.token);
+    sessionStorage.setItem('flagstone_user', JSON.stringify(enrichedUser));
     setUser(enrichedUser);
     return enrichedUser;
   };
 
   const logout = () => {
+    sessionStorage.removeItem('flagstone_token');
+    sessionStorage.removeItem('flagstone_user');
     localStorage.removeItem('flagstone_token');
     localStorage.removeItem('flagstone_user');
     setUser(null);
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('flagstone_auth');
+      channel.postMessage({ type: 'LOGOUT' });
+      channel.close();
+    }
   };
 
   return (

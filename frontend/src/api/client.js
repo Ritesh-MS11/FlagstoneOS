@@ -17,7 +17,7 @@ export async function apiRequest(path, { method = 'GET', body, userId } = {}) {
   if (userId !== undefined && userId !== null) {
     headers['X-User-Id'] = String(userId);
   }
-  const token = localStorage.getItem('flagstone_token');
+  const token = sessionStorage.getItem('flagstone_token');
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
@@ -29,9 +29,11 @@ export async function apiRequest(path, { method = 'GET', body, userId } = {}) {
   });
 
   if (!res.ok) {
-    const hasToken = Boolean(localStorage.getItem('flagstone_token'));
-    const hasUser = Boolean(localStorage.getItem('flagstone_user'));
+    const hasToken = Boolean(sessionStorage.getItem('flagstone_token'));
+    const hasUser = Boolean(sessionStorage.getItem('flagstone_user'));
     if ((res.status === 401 || (res.status === 403 && !hasToken)) && !path.startsWith('/auth/') && (hasToken || hasUser)) {
+      sessionStorage.removeItem('flagstone_token');
+      sessionStorage.removeItem('flagstone_user');
       localStorage.removeItem('flagstone_token');
       localStorage.removeItem('flagstone_user');
       window.location.reload();

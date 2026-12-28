@@ -16,7 +16,7 @@ public class DataSeeder {
             seedIfMissing(userRepo, encoder, "director@flagstone.io", "Arjun Menon", "CMRL", Role.PROJECT_DIRECTOR);
             seedIfMissing(userRepo, encoder, "safety@flagstone.io", "Kavitha Rao", "CMRL", Role.SAFETY_OFFICER);
             seedIfMissing(userRepo, encoder, "engineer@flagstone.io", "Vikram Nair", "CMRL", Role.ENGINEER);
-            seedIfMissing(userRepo, encoder, "contractor@flagstone.io", "Suresh K (L&T)", "L&T", Role.CONTRACTOR_MEP);
+            seedIfMissing(userRepo, encoder, "contractor@flagstone.io", "Suresh K", "MEP Contractor", Role.CONTRACTOR_MEP);
         };
     }
 

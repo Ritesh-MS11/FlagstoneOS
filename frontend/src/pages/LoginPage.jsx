@@ -185,9 +185,6 @@ export default function LoginPage({ onLoginSuccess }) {
                         {demo.name} · {demo.department}
                       </div>
                     </div>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-900 text-blue-400 border border-slate-700">
-                      {demo.role}
-                    </span>
                   </button>
                 ))}
               </div>
