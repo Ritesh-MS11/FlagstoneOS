@@ -83,7 +83,7 @@ export default function OverviewPanel({
   return (
     <div className="space-y-6">
       {/* 1. Header & Slim Exception Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 min-h-[56px]">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Executive Overview</h1>
           <p className="text-sm text-slate-500">
@@ -93,7 +93,7 @@ export default function OverviewPanel({
 
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
               blockedHandovers.length > 0
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
@@ -104,7 +104,7 @@ export default function OverviewPanel({
           </span>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
               energizedZones.length > 0
                 ? 'bg-amber-50 text-amber-800 border-amber-300'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
@@ -114,7 +114,7 @@ export default function OverviewPanel({
           </span>
 
           <span
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
               pendingTcZones.length > 0
                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
