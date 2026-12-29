@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   ChevronDown,
   Download,
@@ -425,8 +426,12 @@ export default function MeetingPanel({
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = (scopeId) => {
     setShowIoMenu(false);
+    const exportList =
+      scopeId && scopeId !== 'ALL'
+        ? allPoints.filter((p) => String(p.meetingId) === String(scopeId))
+        : filteredPoints;
     const headers = [
       'Meeting Date',
       'Meeting No',
@@ -466,16 +471,13 @@ export default function MeetingPanel({
         .map(escape)
         .join(',')
     );
-    const csv = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = selectedMeeting
-      ? `${selectedMeeting.meetingCode}_MoM.csv`
-      : 'FlagstoneOS_Master_Meeting_Points.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    const ws = XLSX.utils.aoa_to_sheet([headers, ...rows.map((r) => r.split(',').map((c) => c.replace(/^"|"$/g, '')))]);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'MoM Register');
+    XLSX.writeFile(
+      wb,
+      selectedMeeting ? `${selectedMeeting.meetingCode}_MoM.xlsx` : 'FlagstoneOS_Master_Meeting_Points.xlsx'
+    );
   };
 
   const handleExportPdf = () => {
@@ -675,9 +677,8 @@ export default function MeetingPanel({
                         await apiRequest(`/meetings/${targetMeetingId}/actions/bulk-import`, {
                           method: 'POST',
                           userId: activeUserId,
-                          body: { items },
+                          body: { rows: items },
                         });
-                        setSelectedMeetingId(String(targetMeetingId));
                         onToast?.('success', 'CSV Imported', `Created scope "${csvTitle}" with ${items.length} action items.`);
                         await onRefresh?.();
                       } catch (err) {
@@ -690,19 +691,19 @@ export default function MeetingPanel({
                   type="button"
                   onClick={() => {
                     setShowIoMenu(false);
-                    setExportScopeId(selectedMeetingId || 'ALL');
+                    setExportScopeId(selectedMeeting?.id ? String(selectedMeeting.id) : 'ALL');
                     setExportPrompt('csv');
                   }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                  Export Filtered CSV
+                  Export Filtered Excel
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setShowIoMenu(false);
-                    setExportScopeId(selectedMeetingId || 'ALL');
+                    setExportScopeId(selectedMeeting?.id ? String(selectedMeeting.id) : 'ALL');
                     setExportPrompt('pdf');
                   }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
@@ -1164,7 +1165,7 @@ export default function MeetingPanel({
         <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden p-5 space-y-4">
             <h3 className="text-sm font-bold text-slate-900">
-              {exportPrompt === 'csv' ? 'Export Filtered CSV' : 'Export Official PDF Report'}
+              {exportPrompt === 'csv' ? 'Export Filtered Excel' : 'Export Official PDF Report'}
             </h3>
             <p className="text-xs text-slate-600">
               Select which meeting scope you would like to export:
@@ -1193,12 +1194,9 @@ export default function MeetingPanel({
                 type="button"
                 onClick={() => {
                   const fmt = exportPrompt;
-                  setSelectedMeetingId(exportScopeId);
                   setExportPrompt(null);
-                  setTimeout(() => {
-                    if (fmt === 'csv') handleExportCsv();
-                    else handleExportPdf();
-                  }, 50);
+                  if (fmt === 'csv') handleExportCsv(exportScopeId);
+                  else handleExportPdf(exportScopeId);
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
               >
