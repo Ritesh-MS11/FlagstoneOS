@@ -63,7 +63,7 @@ export default function Sidebar({ activePage, onSelectPage, collapsed, onToggleC
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-1">
+      <nav className="flex-1 py-3 px-2 space-y-1">
         {visibleItems.map((item) => {
           const Icon = item.icon;
           const hasChildren = Boolean(item.children?.length);

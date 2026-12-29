@@ -78,15 +78,16 @@ function formatDate(val) {
   return String(val).slice(0, 10);
 }
 
-function calcAgingDays(targetDate, status) {
+function calcAgingDays(targetDate, status, closedAt) {
   const s = (status || '').toUpperCase();
-  if (!targetDate || s === 'CLOSED' || s === 'COMPLETED') return 0;
-  const today = new Date();
-  const todayMid = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (!targetDate) return 0;
+  if ((s === 'CLOSED' || s === 'COMPLETED') && !closedAt) return 0;
+  const end = (s === 'CLOSED' || s === 'COMPLETED') && closedAt ? new Date(closedAt) : new Date();
+  const endMid = new Date(end.getFullYear(), end.getMonth(), end.getDate());
   const parts = formatDate(targetDate).split('-').map(Number);
   if (parts.length !== 3) return 0;
   const target = new Date(parts[0], parts[1] - 1, parts[2]);
-  const diff = Math.floor((todayMid - target) / (1000 * 60 * 60 * 24));
+  const diff = Math.floor((endMid - target) / (1000 * 60 * 60 * 24));
   return diff > 0 ? diff : 0;
 }
 
@@ -112,6 +113,10 @@ export default function MeetingPanel({
 
   // Modals
   const [showNewMeeting, setShowNewMeeting] = useState(false);
+  const [showLockConfirm, setShowLockConfirm] = useState(false);
+  const [exportPrompt, setExportPrompt] = useState(null); // null | 'csv' | 'pdf'
+  const [exportScopeId, setExportScopeId] = useState('ALL');
+  const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [showAddPoint, setShowAddPoint] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -246,7 +251,7 @@ export default function MeetingPanel({
     [allPoints]
   );
 
-  const statusOptions = ['OPEN', 'IN_PROGRESS', 'CLOSED', 'CHRONIC'];
+  const statusOptions = ['OPEN', 'IN_PROGRESS', 'CLOSED', 'CHRONIC', 'VOIDED'];
 
   // Filtered & sorted rows
   const filteredPoints = useMemo(() => {
@@ -262,7 +267,7 @@ export default function MeetingPanel({
     };
 
     const result = allPoints.filter((p) => {
-      const aging = calcAgingDays(p._revisedTargetDate || p._actualTargetDate, p._status);
+      const aging = calcAgingDays(p._revisedTargetDate || p._actualTargetDate, p._status, p.closedAt || p.updatedAt);
       const isChronic = aging > 0;
 
       if (filters.meetingDate && !p._meetingDate.includes(filters.meetingDate)) return false;
@@ -284,8 +289,13 @@ export default function MeetingPanel({
         return false;
       }
       if (filters.status) {
-        if (filters.status === 'CHRONIC' && !isChronic) return false;
-        if (filters.status !== 'CHRONIC' && p._status !== filters.status) return false;
+        if (filters.status === 'CHRONIC') {
+          if (!isChronic || p._status === 'VOID' || p._status === 'VOIDED' || p._status === 'CLOSED') return false;
+        } else if (filters.status === 'VOIDED') {
+          if (p._status !== 'VOID' && p._status !== 'VOIDED') return false;
+        } else if (p._status !== filters.status) {
+          return false;
+        }
       }
       if (filters.remarks && !p._remarks.toLowerCase().includes(filters.remarks.toLowerCase())) return false;
       return true;
@@ -315,7 +325,14 @@ export default function MeetingPanel({
   }, [allPoints, filters, sortConfig]);
 
   const activeCount = useMemo(
-    () => allPoints.filter((p) => p._status !== 'CLOSED' && p._status !== 'COMPLETED').length,
+    () =>
+      allPoints.filter(
+        (p) =>
+          p._status !== 'CLOSED' &&
+          p._status !== 'COMPLETED' &&
+          p._status !== 'VOID' &&
+          p._status !== 'VOIDED'
+      ).length,
     [allPoints]
   );
 
@@ -513,15 +530,24 @@ export default function MeetingPanel({
               >
                 {normalizeCadence(selectedMeeting.meetingType, selectedMeeting.status)}
               </span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
-                  selectedMeeting.status === 'LOCKED'
-                    ? 'bg-slate-100 text-slate-700 border-slate-300'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                }`}
-              >
-                {selectedMeeting.status || 'DRAFT'}
-              </span>
+              {(() => {
+                const isGraceExpired =
+                  selectedMeeting.status === 'GRACE_WINDOW' &&
+                  selectedMeeting.graceExpiresAt &&
+                  new Date(selectedMeeting.graceExpiresAt) <= new Date();
+                const effectiveStatus = isGraceExpired ? 'LOCKED' : (selectedMeeting.status || 'DRAFT');
+                return (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
+                      effectiveStatus === 'LOCKED'
+                        ? 'bg-slate-100 text-slate-700 border-slate-300'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}
+                  >
+                    {effectiveStatus}
+                  </span>
+                );
+              })()}
             </>
           ) : (
             <>
@@ -537,10 +563,22 @@ export default function MeetingPanel({
 
         {/* Right Action Buttons */}
         <div className="flex items-center gap-2">
-          {selectedMeeting && selectedMeeting.status !== 'LOCKED' && (
+          {selectedMeeting &&
+            selectedMeeting.status !== 'LOCKED' &&
+            !(
+              selectedMeeting.status === 'GRACE_WINDOW' &&
+              selectedMeeting.graceExpiresAt &&
+              new Date(selectedMeeting.graceExpiresAt) <= new Date()
+            ) && (
             <button
               type="button"
-              onClick={handleLockMeeting}
+              onClick={() => {
+                if (selectedMeeting.status === 'GRACE_WINDOW') {
+                  setShowLockConfirm(true);
+                } else {
+                  handleLockMeeting();
+                }
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 text-xs font-semibold transition cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" /> Lock MoM
@@ -561,9 +599,100 @@ export default function MeetingPanel({
 
             {showIoMenu && (
               <div className="absolute right-0 mt-1.5 w-48 rounded-lg bg-white border border-slate-200 shadow-lg py-1 z-30 text-xs">
+                <label className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
+                  Import CSV
+                  <input
+                    type="file"
+                    accept=".csv"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      setShowIoMenu(false);
+                      if (!file) return;
+                      try {
+                        const text = await file.text();
+                        const lines = text.split(/\r?\n/).filter((l) => l.trim());
+                        if (lines.length < 2) {
+                          onToast?.('error', 'Import Failed', 'CSV file has no data rows.');
+                          return;
+                        }
+                        const csvTitle = file.name.replace(/\.csv$/i, '').trim() || 'Imported MoM';
+                        const todayStr = new Date().toISOString().slice(0, 10);
+                        const createdMeeting = await apiRequest('/meetings', {
+                          method: 'POST',
+                          userId: activeUserId,
+                          body: {
+                            meetingCode: `CSV-${Date.now().toString().slice(-6)}`,
+                            title: csvTitle,
+                            meetingType: 'ADHOC',
+                            meetingDate: todayStr,
+                            startTime: '09:00',
+                            endTime: '10:00',
+                            location: 'Imported CSV',
+                            chairRole: 'Project Lead',
+                          },
+                        });
+                        const targetMeetingId = createdMeeting.id;
+                        const parseRow = (row) => {
+                          const cols = [];
+                          let cur = '';
+                          let inQuotes = false;
+                          for (let i = 0; i < row.length; i++) {
+                            const ch = row[i];
+                            if (ch === '"') {
+                              inQuotes = !inQuotes;
+                            } else if (ch === ',' && !inQuotes) {
+                              cols.push(cur.trim());
+                              cur = '';
+                            } else {
+                              cur += ch;
+                            }
+                          }
+                          cols.push(cur.trim());
+                          return cols;
+                        };
+                        const headers = parseRow(lines[0]).map((h) => h.toLowerCase());
+                        const idx = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
+                        const descIdx = idx(['description', 'point', 'item', 'action']);
+                        const discIdx = idx(['topic', 'discipline', 'dept']);
+                        const ownerIdx = idx(['lead', 'owner', 'assigned', 'pending']);
+                        const dateIdx = idx(['target', 'due', 'date']);
+                        const items = lines.slice(1).map((line, i) => {
+                          const cols = parseRow(line);
+                          return {
+                            agendaRef: `CSV-${i + 1}`,
+                            discipline: (discIdx >= 0 ? cols[discIdx] : 'GENERAL') || 'GENERAL',
+                            description: (descIdx >= 0 ? cols[descIdx] : cols[0]) || `Imported Point ${i + 1}`,
+                            ownerName: (ownerIdx >= 0 ? cols[ownerIdx] : 'Project Lead') || 'Project Lead',
+                            targetDate: (dateIdx >= 0 && /^\d{4}-\d{2}-\d{2}/.test(cols[dateIdx]))
+                              ? cols[dateIdx].slice(0, 10)
+                              : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+                          };
+                        }).filter((it) => it.description);
+
+                        await apiRequest(`/meetings/${targetMeetingId}/actions/bulk-import`, {
+                          method: 'POST',
+                          userId: activeUserId,
+                          body: { items },
+                        });
+                        setSelectedMeetingId(String(targetMeetingId));
+                        onToast?.('success', 'CSV Imported', `Created scope "${csvTitle}" with ${items.length} action items.`);
+                        await onRefresh?.();
+                      } catch (err) {
+                        onToast?.('error', 'Import Failed', err.message);
+                      }
+                    }}
+                  />
+                </label>
                 <button
                   type="button"
-                  onClick={handleExportCsv}
+                  onClick={() => {
+                    setShowIoMenu(false);
+                    setExportScopeId(selectedMeetingId || 'ALL');
+                    setExportPrompt('csv');
+                  }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
@@ -571,7 +700,11 @@ export default function MeetingPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={handleExportPdf}
+                  onClick={() => {
+                    setShowIoMenu(false);
+                    setExportScopeId(selectedMeetingId || 'ALL');
+                    setExportPrompt('pdf');
+                  }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5 text-rose-600" />
@@ -883,7 +1016,7 @@ export default function MeetingPanel({
                 </tr>
               ) : (
                 filteredPoints.map((p) => {
-                  const aging = calcAgingDays(p._revisedTargetDate || p._actualTargetDate, p._status);
+                  const aging = calcAgingDays(p._revisedTargetDate || p._actualTargetDate, p._status, p.closedAt || p.updatedAt);
                   const isChronic = aging > 0;
 
                   return (
@@ -932,14 +1065,87 @@ export default function MeetingPanel({
                         {p._leadPersonRemarks || '—'}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-semibold ${statusBadgeClass(
-                            p._status,
-                            isChronic
-                          )}`}
-                        >
-                          {isChronic ? `CHRONIC +${aging}d` : p._status}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusBadgeClass(
+                              p._status,
+                              isChronic
+                            )}`}
+                          >
+                            {p._status === 'CLOSED'
+                              ? aging > 0
+                                ? `CLOSED (+${aging}d)`
+                                : 'CLOSED'
+                              : p._status === 'VOID' || p._status === 'VOIDED'
+                              ? 'VOIDED'
+                              : isChronic
+                              ? `CHRONIC +${aging}d`
+                              : p._status}
+                          </span>
+                          {p._status !== 'CLOSED' && p._status !== 'COMPLETED' && p._status !== 'VOID' && p._status !== 'VOIDED' && (
+                            <div
+                              className="relative"
+                              onMouseEnter={() => setOpenActionMenuId(p.id)}
+                              onMouseLeave={() => setOpenActionMenuId(null)}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenActionMenuId((prev) => (prev === p.id ? null : p.id))
+                                }
+                                className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-[10px] font-semibold cursor-pointer transition"
+                              >
+                                Actions ▾
+                              </button>
+                              {openActionMenuId === p.id && (
+                                <div className="absolute left-full top-1/2 -translate-y-1/2 pl-1.5 z-40">
+                                  <div className="rounded-xl bg-white border border-slate-200 shadow-lg p-1 flex items-center gap-1 whitespace-nowrap">
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setOpenActionMenuId(null);
+                                        try {
+                                          await apiRequest(`/actions/${p.id}/close`, {
+                                            method: 'PATCH',
+                                            userId: activeUserId,
+                                            body: { proofNotes: 'Closed from Master Register' },
+                                          });
+                                          onToast?.('success', 'Point Closed', `${p.persistentCode || p.id} marked CLOSED.`);
+                                          await onRefresh?.();
+                                        } catch (err) {
+                                          onToast?.('error', 'Close Failed', err.message);
+                                        }
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 cursor-pointer transition"
+                                    >
+                                      Close Point
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        setOpenActionMenuId(null);
+                                        try {
+                                          await apiRequest(`/actions/${p.id}/void`, {
+                                            method: 'PATCH',
+                                            userId: activeUserId,
+                                            body: { justification: 'Voided from Master Register' },
+                                          });
+                                          onToast?.('success', 'Point Voided', `${p.persistentCode || p.id} marked VOID.`);
+                                          await onRefresh?.();
+                                        } catch (err) {
+                                          onToast?.('error', 'Void Failed', err.message);
+                                        }
+                                      }}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-rose-700 hover:bg-rose-50 cursor-pointer transition"
+                                    >
+                                      Void Point
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-3 text-slate-600 leading-relaxed">
                         {p._remarks || '—'}
@@ -952,6 +1158,87 @@ export default function MeetingPanel({
           </table>
         </div>
       </div>
+
+      {/* Modal: Export Scope Selector */}
+      {exportPrompt && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden p-5 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">
+              {exportPrompt === 'csv' ? 'Export Filtered CSV' : 'Export Official PDF Report'}
+            </h3>
+            <p className="text-xs text-slate-600">
+              Select which meeting scope you would like to export:
+            </p>
+            <select
+              value={exportScopeId}
+              onChange={(e) => setExportScopeId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white text-slate-800"
+            >
+              <option value="ALL">All Meetings (Master Register)</option>
+              {meetings.map((m) => (
+                <option key={m.id} value={String(m.id)}>
+                  {m.title} · {m.meetingDate}
+                </option>
+              ))}
+            </select>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setExportPrompt(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fmt = exportPrompt;
+                  setSelectedMeetingId(exportScopeId);
+                  setExportPrompt(null);
+                  setTimeout(() => {
+                    if (fmt === 'csv') handleExportCsv();
+                    else handleExportPdf();
+                  }, 50);
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Export
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Confirm Immediate Lock */}
+      {showLockConfirm && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden p-5 space-y-4">
+            <h3 className="text-sm font-bold text-slate-900">Lock MoM Immediately?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This meeting is currently in its <b>GRACE_WINDOW</b>. Locking it now will skip the remaining grace period and set its status to <b>LOCKED</b>.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLockConfirm(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                No, Keep Grace Window
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLockConfirm(false);
+                  handleLockMeeting();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Yes, Lock MoM
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal: New Meeting */}
       {showNewMeeting && (

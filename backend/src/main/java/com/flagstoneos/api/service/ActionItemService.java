@@ -107,10 +107,6 @@ public class ActionItemService {
         ActionItem item = actionItemRepository.findById(actionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Action item not found: " + actionId));
 
-        Meeting currentMeeting = meetingService.loadAndSyncMeeting(item.getCurrentMeetingId());
-        if (!"DRAFT".equals(currentMeeting.getStatus())) {
-            throw new MeetingLockedException("Cannot edit action item while meeting " + currentMeeting.getMeetingCode() + " is " + currentMeeting.getStatus());
-        }
         if ("CLOSED".equals(item.getStatus()) || "VOID".equals(item.getStatus())) {
             throw new IllegalStateException("Cannot edit finalized action item " + item.getPersistentCode());
         }

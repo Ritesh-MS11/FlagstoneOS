@@ -135,7 +135,19 @@ export default function HandoverPanel({ handovers, zones, activeUserId, onRefres
 
       if (filters.status) {
         if (filters.status === 'BLOCKED') {
-          if (h.status !== 'BLOCKED' && (isFinal || !h.blockReason)) return false;
+          if (isFinal) return false;
+          const zone = zones.find((z) => String(z.id) === String(h.zoneId));
+          const zoneStatus = (zone?.handoverStatus || '').toUpperCase();
+          const isBlockedStatus =
+            h.status === 'BLOCKED' ||
+            h.status === 'REJECTED' ||
+            h.status === 'RECTIFICATION_REQUIRED' ||
+            h.status === 'ON_HOLD' ||
+            zoneStatus === 'BLOCKED' ||
+            zoneStatus === 'REJECTED' ||
+            zoneStatus === 'ON_HOLD' ||
+            (!isFinal && !!h.blockReason);
+          if (!isBlockedStatus) return false;
         } else if (filters.status === 'RECTIFICATION_REQUIRED' || filters.status === 'REJECTED') {
           if (h.status !== 'RECTIFICATION_REQUIRED' && h.status !== 'REJECTED') return false;
         } else if (h.status !== filters.status) {

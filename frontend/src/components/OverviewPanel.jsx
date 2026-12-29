@@ -24,6 +24,7 @@ const parseChainage = (locationText = '') => {
 
 export default function OverviewPanel({
   zones = [],
+  handovers = [],
   tests = [],
   onNavigate,
 }) {
@@ -44,8 +45,31 @@ export default function OverviewPanel({
         parseChainage(b.corridorSection || b.corridor || b.location)
     );
 
-  const blockedHandovers = sortedZones.filter(isHandoverBlocked);
-  const energizedZones = sortedZones.filter(isZoneEnergized);
+  const isZoneHandoverBlocked = (zone) => {
+    const zoneHandovers = handovers.filter((h) => String(h.zoneId) === String(zone.id));
+    if (zoneHandovers.length > 0) {
+      return zoneHandovers.some((h) => {
+        const s = normalizeStatus(h.status);
+        const isFinal = s === 'APPROVED' || s === 'OVERRIDDEN';
+        if (isFinal) return false;
+        return s === 'BLOCKED' || s === 'REJECTED' || s === 'RECTIFICATION_REQUIRED' || s === 'ON_HOLD' || !!h.blockReason;
+      });
+    }
+    return isHandoverBlocked(zone);
+  };
+
+  const blockedHandovers = sortedZones.filter(isZoneHandoverBlocked);
+  const energizedZones = sortedZones.filter(
+    (z) =>
+      isZoneEnergized(z) ||
+      (!isZoneCompleted(z) &&
+        tests.some(
+          (t) =>
+            String(t.zoneId) === String(z.id) &&
+            (t.triggersEnergized || t.triggersEnergization || t.isHvEnergization) &&
+            normalizeStatus(t.status) === 'PASSED'
+        ))
+  );
   const completedZones = sortedZones.filter(isZoneCompleted);
   const pendingTcZones = sortedZones.filter((z) => z.tcTotalCount > 0 && z.tcPassedCount < z.tcTotalCount);
 
@@ -83,7 +107,7 @@ export default function OverviewPanel({
   return (
     <div className="space-y-6">
       {/* 1. Header & Slim Exception Strip */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 min-h-[56px]">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Executive Overview</h1>
           <p className="text-sm text-slate-500">
@@ -91,9 +115,9 @@ export default function OverviewPanel({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
           <span
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
               blockedHandovers.length > 0
                 ? 'bg-rose-50 text-rose-700 border-rose-200'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
@@ -104,7 +128,7 @@ export default function OverviewPanel({
           </span>
 
           <span
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
               energizedZones.length > 0
                 ? 'bg-amber-50 text-amber-800 border-amber-300'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
@@ -114,7 +138,7 @@ export default function OverviewPanel({
           </span>
 
           <span
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border min-w-[140px] tabular-nums ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border ${
               pendingTcZones.length > 0
                 ? 'bg-amber-50 text-amber-700 border-amber-200'
                 : 'bg-slate-50 text-slate-500 border-slate-200'
