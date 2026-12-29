@@ -792,7 +792,7 @@ export default function MeetingPanel({
             </>
           )}
           <span>
-            Total Points: <strong className="text-slate-900">{allPoints.length}</strong>
+            Total Points: <strong className="text-slate-900">{filteredPoints.length}</strong>
           </span>
           <span>•</span>
           <span>
@@ -801,7 +801,7 @@ export default function MeetingPanel({
           <span>•</span>
           <span>
             Showing <strong className="text-slate-900">{filteredPoints.length}</strong> of{' '}
-            <strong className="text-slate-900">{allPoints.length}</strong>
+            <strong className="text-slate-900">{filteredPoints.length}</strong>
           </span>
         </div>
 
