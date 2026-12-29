@@ -1183,7 +1183,7 @@ export default function MeetingPanel({
                   const fmt = exportPrompt;
                   setExportPrompt(null);
                   if (fmt === 'csv') handleExportCsv(exportScopeId);
-                  else handleExportPdf(exportScopeId);
+                  else setTimeout(() => handleExportPdf(), 100);
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
               >
