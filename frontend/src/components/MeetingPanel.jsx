@@ -603,10 +603,10 @@ export default function MeetingPanel({
               <div className="absolute right-0 mt-1.5 w-48 rounded-lg bg-white border border-slate-200 shadow-lg py-1 z-30 text-xs">
                 <label className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
                   <FileSpreadsheet className="w-3.5 h-3.5 text-blue-600" />
-                  Import CSV
+                  Import Excel
                   <input
                     type="file"
-                    accept=".csv"
+                    accept=".xlsx,.xls"
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
@@ -614,72 +614,59 @@ export default function MeetingPanel({
                       setShowIoMenu(false);
                       if (!file) return;
                       try {
-                        const text = await file.text();
-                        const lines = text.split(/\r?\n/).filter((l) => l.trim());
-                        if (lines.length < 2) {
-                          onToast?.('error', 'Import Failed', 'CSV file has no data rows.');
+                        const buf = await file.arrayBuffer();
+                        const wb = XLSX.read(buf, { type: 'array' });
+                        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+                        const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+                        if (rawRows.length === 0) {
+                          onToast?.('error', 'Import Failed', 'Excel sheet has no data rows.');
                           return;
                         }
-                        const csvTitle = file.name.replace(/\.csv$/i, '').trim() || 'Imported MoM';
+                        const excelTitle = file.name.replace(/\.(xlsx|xls)$/i, '').trim() || 'Imported MoM';
                         const todayStr = new Date().toISOString().slice(0, 10);
                         const createdMeeting = await apiRequest('/meetings', {
                           method: 'POST',
                           userId: activeUserId,
                           body: {
-                            meetingCode: `CSV-${Date.now().toString().slice(-6)}`,
-                            title: csvTitle,
+                            meetingCode: `XLS-${Date.now().toString().slice(-6)}`,
+                            title: excelTitle,
                             meetingType: 'ADHOC',
                             meetingDate: todayStr,
                             startTime: '09:00',
                             endTime: '10:00',
-                            location: 'Imported CSV',
+                            location: 'Imported Excel',
                             chairRole: 'Project Lead',
                           },
                         });
                         const targetMeetingId = createdMeeting.id;
-                        const parseRow = (row) => {
-                          const cols = [];
-                          let cur = '';
-                          let inQuotes = false;
-                          for (let i = 0; i < row.length; i++) {
-                            const ch = row[i];
-                            if (ch === '"') {
-                              inQuotes = !inQuotes;
-                            } else if (ch === ',' && !inQuotes) {
-                              cols.push(cur.trim());
-                              cur = '';
-                            } else {
-                              cur += ch;
-                            }
-                          }
-                          cols.push(cur.trim());
-                          return cols;
+                        const pick = (row, keys) => {
+                          const foundKey = Object.keys(row).find((k) =>
+                            keys.some((n) => k.toLowerCase().includes(n))
+                          );
+                          return foundKey ? String(row[foundKey] ?? '').trim() : '';
                         };
-                        const headers = parseRow(lines[0]).map((h) => h.toLowerCase());
-                        const idx = (names) => headers.findIndex((h) => names.some((n) => h.includes(n)));
-                        const descIdx = idx(['description', 'point', 'item', 'action']);
-                        const discIdx = idx(['topic', 'discipline', 'dept']);
-                        const ownerIdx = idx(['lead', 'owner', 'assigned', 'pending']);
-                        const dateIdx = idx(['target', 'due', 'date']);
-                        const items = lines.slice(1).map((line, i) => {
-                          const cols = parseRow(line);
-                          return {
-                            agendaRef: `CSV-${i + 1}`,
-                            discipline: (discIdx >= 0 ? cols[discIdx] : 'GENERAL') || 'GENERAL',
-                            description: (descIdx >= 0 ? cols[descIdx] : cols[0]) || `Imported Point ${i + 1}`,
-                            ownerName: (ownerIdx >= 0 ? cols[ownerIdx] : 'Project Lead') || 'Project Lead',
-                            targetDate: (dateIdx >= 0 && /^\d{4}-\d{2}-\d{2}/.test(cols[dateIdx]))
-                              ? cols[dateIdx].slice(0, 10)
-                              : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-                          };
-                        }).filter((it) => it.description);
+                        const items = rawRows
+                          .map((row, i) => {
+                            const rawDate = pick(row, ['target', 'due', 'date']);
+                            const firstVal = String(Object.values(row)[0] ?? '').trim();
+                            return {
+                              agendaRef: `XLS-${i + 1}`,
+                              discipline: pick(row, ['topic', 'discipline', 'dept']) || 'GENERAL',
+                              description: pick(row, ['description', 'point', 'item', 'action']) || firstVal || `Imported Point ${i + 1}`,
+                              ownerName: pick(row, ['lead', 'owner', 'assigned', 'pending']) || 'Project Lead',
+                              targetDate: /^\d{4}-\d{2}-\d{2}/.test(rawDate)
+                                ? rawDate.slice(0, 10)
+                                : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+                            };
+                          })
+                          .filter((it) => it.description);
 
                         await apiRequest(`/meetings/${targetMeetingId}/actions/bulk-import`, {
                           method: 'POST',
                           userId: activeUserId,
                           body: { rows: items },
                         });
-                        onToast?.('success', 'CSV Imported', `Created scope "${csvTitle}" with ${items.length} action items.`);
+                        onToast?.('success', 'Excel Imported', `Created scope "${excelTitle}" with ${items.length} action items.`);
                         await onRefresh?.();
                       } catch (err) {
                         onToast?.('error', 'Import Failed', err.message);
