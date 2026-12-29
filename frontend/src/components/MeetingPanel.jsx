@@ -632,55 +632,70 @@ export default function MeetingPanel({
                         }
                         const excelTitle = file.name.replace(/\.(xlsx|xls)$/i, '').trim() || 'Imported MoM';
                         const todayStr = new Date().toISOString().slice(0, 10);
-                        const createdMeeting = await apiRequest('/meetings', {
-                          method: 'POST',
-                          userId: activeUserId,
-                          body: {
-                            meetingCode: `XLS-${Date.now().toString().slice(-6)}`,
-                            title: excelTitle,
-                            meetingType: 'ADHOC',
-                            meetingDate: todayStr,
-                            startTime: '09:00',
-                            endTime: '10:00',
-                            location: 'Imported Excel',
-                            chairRole: 'Project Lead',
-                          },
-                        });
-                        const targetMeetingId = createdMeeting.id;
                         const pick = (row, keys) => {
-                          const foundKey = Object.keys(row).find((k) =>
-                            keys.some((n) => k.toLowerCase().includes(n))
-                          );
+                          const foundKey =
+                            Object.keys(row).find((k) => keys.some((n) => k.toLowerCase().trim() === n)) ||
+                            Object.keys(row).find((k) => keys.some((n) => k.toLowerCase().includes(n)));
                           return foundKey ? String(row[foundKey] ?? '').trim() : '';
                         };
-                        const items = rawRows
-                          .map((row, i) => {
-                            const rawDate = pick(row, ['target', 'due', 'date']);
-                            const firstVal = String(Object.values(row)[0] ?? '').trim();
-                            const desc =
-                              pick(row, ['description', 'point', 'item', 'action', 'subject', 'task']) ||
-                              firstVal ||
-                              `Imported Point ${i + 1}`;
-                            const safeTitle = desc.trim().slice(0, 120) || `Imported Point ${i + 1}`;
-                            return {
-                              agendaRef: `XLS-${i + 1}`,
-                              discipline: (pick(row, ['topic', 'discipline', 'dept', 'category']) || 'GENERAL').slice(0, 30),
-                              title: safeTitle,
-                              description: desc,
-                              actionOwnerName: pick(row, ['lead', 'owner', 'assigned', 'pending', 'responsible']) || 'Project Lead',
-                              dueDate: /^\d{4}-\d{2}-\d{2}/.test(rawDate)
-                                ? rawDate.slice(0, 10)
-                                : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-                            };
-                          })
-                          .filter((it) => it.description);
-
-                        await apiRequest(`/meetings/${targetMeetingId}/actions/bulk-import`, {
-                          method: 'POST',
-                          userId: activeUserId,
-                          body: { rows: items },
+                        const parseDate = (val, fallback) => {
+                          if (!val) return fallback;
+                          if (/^\d{4}-\d{2}-\d{2}/.test(val)) return val.slice(0, 10);
+                          if (/^\d{5}$/.test(val)) {
+                            const d = new Date((Number(val) - 25569) * 86400 * 1000);
+                            if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+                          }
+                          return fallback;
+                        };
+                        const byMeetingNo = new Map();
+                        rawRows.forEach((row, i) => {
+                          const mNo = pick(row, ['meeting no', 'meeting code']) || `IMP-${i + 1}`;
+                          if (!byMeetingNo.has(mNo)) {
+                            byMeetingNo.set(mNo, {
+                              meetingCode: mNo,
+                              title: pick(row, ['subject']) || excelTitle,
+                              meetingType: (pick(row, ['type']) || 'WEEKLY').toUpperCase(),
+                              meetingDate: parseDate(pick(row, ['meeting date']), todayStr),
+                              rows: [],
+                            });
+                          }
+                          const desc = pick(row, ['description', 'point', 'item', 'action']) || `Imported Point ${i + 1}`;
+                          byMeetingNo.get(mNo).rows.push({
+                            agendaRef: pick(row, ['sl no', 'sl']) || String(i + 1),
+                            discipline: (pick(row, ['topic', 'discipline', 'dept']) || 'GENERAL').slice(0, 30),
+                            title: desc.trim().slice(0, 120) || `Imported Point ${i + 1}`,
+                            description: desc,
+                            responsibleOrg: pick(row, ['pending with', 'pending']) || undefined,
+                            actionOwnerName: pick(row, ['lead person', 'lead', 'owner']) || 'Project Lead',
+                            raisedDate: parseDate(pick(row, ['date raised']), undefined),
+                            dueDate: parseDate(pick(row, ['actual target date', 'target date', 'due date']), todayStr),
+                            isGateBlocker: false,
+                          });
                         });
-                        onToast?.('success', 'Excel Imported', `Created scope "${excelTitle}" with ${items.length} action items.`);
+                        let totalImported = 0;
+                        for (const grp of byMeetingNo.values()) {
+                          const createdMeeting = await apiRequest('/meetings', {
+                            method: 'POST',
+                            userId: activeUserId,
+                            body: {
+                              meetingCode: `${grp.meetingCode}-${Date.now().toString().slice(-4)}`,
+                              title: grp.title,
+                              meetingType: grp.meetingType,
+                              meetingDate: grp.meetingDate,
+                              startTime: '09:00',
+                              endTime: '10:00',
+                              scopeName: excelTitle,
+                            },
+                          });
+                          await apiRequest(`/meetings/${createdMeeting.id}/actions/bulk-import`, {
+                            method: 'POST',
+                            userId: activeUserId,
+                            body: { rows: grp.rows },
+                          });
+                          totalImported += grp.rows.length;
+                        }
+                        setActiveScope(excelTitle);
+                        onToast?.('success', 'Excel Imported', `Created scope "${excelTitle}" (${byMeetingNo.size} meetings, ${totalImported} points).`);
                         await onRefresh?.();
                       } catch (err) {
                         onToast?.('error', 'Import Failed', err.message);
@@ -1043,7 +1058,7 @@ export default function MeetingPanel({
                       <td className="px-3 py-3 font-mono font-semibold text-slate-900 whitespace-nowrap sticky left-0 z-10 bg-white border-r border-slate-100">
                         {p._meetingNo}
                       </td>
-                      <td className="px-3 py-3 font-medium text-slate-900 max-w-[180px]">
+                      <td className="px-3 py-3 font-medium text-slate-900 max-w-[200px] truncate" title={p._subject}>
                         {p._subject}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
