@@ -272,11 +272,12 @@ export default function MeetingPanel({
       const aging = calcAgingDays(p._revisedTargetDate || p._actualTargetDate, p._status, p.closedAt || p.updatedAt);
       const isChronic = aging > 0;
 
+      const meetingObj = meetings.find((m) => String(m.id) === String(p._meetingId ?? p.currentMeetingId ?? p.meetingId));
+      const rowScope = meetingObj?.scopeName || null;
       if (activeScope === 'CORE') {
-        if (p._meetingNo?.startsWith('XLS-') || p._meetingNo?.startsWith('CSV-')) return false;
-      } else {
-        const scopeMeeting = meetings.find((m) => String(m.id) === String(activeScope));
-        if (scopeMeeting && p._subject !== scopeMeeting.title) return false;
+        if (rowScope) return false;
+      } else if (rowScope !== activeScope) {
+        return false;
       }
       if (filters.meetingDate && !p._meetingDate.includes(filters.meetingDate)) return false;
       if (filters.meetingNo && !p._meetingNo.toLowerCase().includes(filters.meetingNo.toLowerCase())) return false;
@@ -763,17 +764,11 @@ export default function MeetingPanel({
                   className="font-semibold text-slate-900 bg-transparent border-b border-slate-300 focus:outline-none focus:border-blue-600 cursor-pointer"
                 >
                   <option value="CORE">
-                    All Underground Metro Meetings ({meetings.filter((m) => !m.meetingCode?.startsWith('XLS-') && !m.meetingCode?.startsWith('CSV-')).length})
+                    All Underground Metro Meetings ({meetings.filter((m) => !m.scopeName).length})
                   </option>
-                  {[
-                    ...new Map(
-                      meetings
-                        .filter((m) => m.meetingCode?.startsWith('XLS-'))
-                        .map((m) => [m.title, m])
-                    ).values(),
-                  ].map((m) => (
-                    <option key={m.id} value={String(m.id)}>
-                      {m.title}
+                  {[...new Set(meetings.map((m) => m.scopeName).filter(Boolean))].map((sName) => (
+                    <option key={sName} value={sName}>
+                      {sName}
                     </option>
                   ))}
                 </select>

@@ -14,5 +14,6 @@ public record CreateMeetingRequest(
         LocalDate meetingDate,
         String meetingType,
         LocalTime startTime,
-        LocalTime endTime
+        LocalTime endTime,
+        String scopeName
 ) {}

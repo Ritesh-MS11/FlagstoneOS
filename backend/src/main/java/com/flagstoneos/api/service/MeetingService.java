@@ -60,6 +60,9 @@ public class MeetingService {
                 : "WEEKLY";
         List<String> allowedTypes = List.of("DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "ADHOC", "CANCELLED");
         meeting.setMeetingType(allowedTypes.contains(rawType) ? rawType : "WEEKLY");
+        if (req.scopeName() != null && !req.scopeName().isBlank()) {
+            meeting.setScopeName(req.scopeName().trim());
+        }
         meeting.setStartTime(start);
         meeting.setEndTime(end);
         meeting.setCreatedBy(actor.getId());

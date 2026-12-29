@@ -43,6 +43,9 @@ public class Meeting {
     @Column(name = "meeting_type", nullable = false, length = 40)
     private String meetingType = "WEEKLY_PROGRESS";
 
+    @Column(name = "scope_name", length = 160)
+    private String scopeName;
+
     @Column(name = "location", nullable = false, length = 120)
     private String location = "Site Control Room";
 
@@ -90,6 +93,9 @@ public class Meeting {
 
     public String getMeetingType() { return meetingType; }
     public void setMeetingType(String meetingType) { this.meetingType = meetingType; }
+
+    public String getScopeName() { return scopeName; }
+    public void setScopeName(String scopeName) { this.scopeName = scopeName; }
 
     public String getLocation() { return location; }
     public void setLocation(String location) { this.location = location; }
