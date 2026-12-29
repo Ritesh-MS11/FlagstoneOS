@@ -649,12 +649,17 @@ export default function MeetingPanel({
                           .map((row, i) => {
                             const rawDate = pick(row, ['target', 'due', 'date']);
                             const firstVal = String(Object.values(row)[0] ?? '').trim();
+                            const desc =
+                              pick(row, ['description', 'point', 'item', 'action']) ||
+                              firstVal ||
+                              `Imported Point ${i + 1}`;
                             return {
                               agendaRef: `XLS-${i + 1}`,
                               discipline: pick(row, ['topic', 'discipline', 'dept']) || 'GENERAL',
-                              description: pick(row, ['description', 'point', 'item', 'action']) || firstVal || `Imported Point ${i + 1}`,
-                              ownerName: pick(row, ['lead', 'owner', 'assigned', 'pending']) || 'Project Lead',
-                              targetDate: /^\d{4}-\d{2}-\d{2}/.test(rawDate)
+                              title: desc.slice(0, 120),
+                              description: desc,
+                              actionOwnerName: pick(row, ['lead', 'owner', 'assigned', 'pending']) || 'Project Lead',
+                              dueDate: /^\d{4}-\d{2}-\d{2}/.test(rawDate)
                                 ? rawDate.slice(0, 10)
                                 : new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
                             };
