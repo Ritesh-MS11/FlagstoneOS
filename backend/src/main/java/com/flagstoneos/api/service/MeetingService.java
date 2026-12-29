@@ -69,7 +69,7 @@ public class MeetingService {
         meeting.setCreatedAt(OffsetDateTime.now());
         Meeting saved = meetingRepository.save(meeting);
 
-        if (isToggleEnabled("E2_AUTO_CARRY_FORWARD") && previousMeeting.isPresent()) {
+        if (req.scopeName() == null && isToggleEnabled("E2_AUTO_CARRY_FORWARD") && previousMeeting.isPresent()) {
             List<ActionItem> openItems = actionItemRepository.findByCurrentMeetingIdAndStatusIn(
                     previousMeeting.get().getId(), OPEN_STATUSES
             );
