@@ -19,7 +19,7 @@ public record CreateActionItemRequest(
         @NotNull(message = "dueDate is required")
         LocalDate dueDate,
         String priority,
-        boolean isGateBlocker
+        Boolean isGateBlocker
 ) {
     public CreateActionItemRequest(
             Long zoneId,
@@ -27,7 +27,7 @@ public record CreateActionItemRequest(
             String description,
             Long ownerUserId,
             LocalDate dueDate,
-            boolean isGateBlocker
+            Boolean isGateBlocker
     ) {
         this(zoneId, "1.1", "GENERAL", null, title, description,
                 "PMC Supervision", ownerUserId, null, LocalDate.now(), dueDate, "HIGH", isGateBlocker);
