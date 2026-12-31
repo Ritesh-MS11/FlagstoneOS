@@ -155,6 +155,7 @@ function AppShell() {
               <CommissioningPanel
                 tests={tests}
                 zones={zones}
+                toggles={toggles}
                 activeUserId={activeUserId}
                 onRefresh={refreshAll}
                 onToast={showToast}
@@ -165,6 +166,8 @@ function AppShell() {
               <PermitPanel
                 permits={permits}
                 zones={zones}
+                tests={tests}
+                toggles={toggles}
                 activeUserId={activeUserId}
                 onRefresh={refreshAll}
                 onToast={showToast}

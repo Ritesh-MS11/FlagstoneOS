@@ -75,7 +75,8 @@ function formatTimer(windowEnd, nowMs) {
   return { overdue: diffSec < 0, text: diffSec < 0 ? `OVERTIME +${formatted}` : `${formatted} left` };
 }
 
-export default function PermitPanel({ permits, zones, activeUserId, onRefresh, onToast }) {
+export default function PermitPanel({ permits, zones, tests = [], toggles = [], activeUserId, onRefresh, onToast }) {
+  const autoHazardConflict = toggles.find((t) => t.toggleKey === 'E4_AUTO_HAZARD_CONFLICT')?.isEnabled ?? true;
   const [expandedId, setExpandedId] = useState(null);
   const [overrideTarget, setOverrideTarget] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -114,7 +115,17 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
     const activeCrewCount = activePermits.reduce((sum, p) => sum + (p.crewCount || 1), 0);
     const pending = permits.filter((p) => p.status === 'REQUESTED' || p.status === 'APPROVED').length;
     const blocked = permits.filter((p) => p.status === 'CONFLICT_BLOCKED').length;
-    const energizedZones = zones.filter((z) => z.hazardState === 'ENERGIZED');
+    const energizedZones = zones.filter(
+      (z) =>
+        z.hazardState === 'ENERGIZED' ||
+        (z.hazardState !== 'COMPLETED' &&
+          tests.some(
+            (t) =>
+              String(t.zoneId) === String(z.id) &&
+              (t.triggersEnergized || t.triggersEnergization || t.isHvEnergization) &&
+              (t.status || '').toUpperCase() === 'PASSED'
+          ))
+    );
     return { activeCount: activePermits.length, activeCrewCount, pending, blocked, energizedZones };
   }, [permits, zones]);
 
@@ -194,6 +205,13 @@ export default function PermitPanel({ permits, zones, activeUserId, onRefresh, o
   };
 
   const handleAction = async (id, action, label) => {
+    if (autoHazardConflict && (action === 'approve' || action === 'activate')) {
+      const targetPermit = permits.find((p) => String(p.id) === String(id));
+      if (targetPermit && stats.energizedZones.some((z) => String(z.id) === String(targetPermit.zoneId))) {
+        onToast?.('error', 'Hazard Interlock Blocked', 'Zone is ENERGIZED by Engine 3 T&C (E4_AUTO_HAZARD_CONFLICT is ON).');
+        return;
+      }
+    }
     try {
       await apiRequest(`/permits/${id}/${action}`, { method: 'POST', userId: activeUserId });
       onToast('success', 'Permit Updated', label);

@@ -47,8 +47,9 @@ const CHECKLIST_TEMPLATES = {
   ],
 };
 
-function getEffectiveStatus(test, allTests) {
+function getEffectiveStatus(test, allTests, autoPrereqLock = true) {
   const raw = (test.status || 'LOCKED').toUpperCase();
+  if (raw === 'PASSED') return 'PASSED';
   const openSnags = (test.snags || []).filter(
     (s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED'
   );
@@ -62,9 +63,9 @@ function getEffectiveStatus(test, allTests) {
   }
 
   // 2. Enforce prerequisite gate using the prerequisite's EFFECTIVE status
-  if (test.prerequisiteTestId) {
+  if (autoPrereqLock && test.prerequisiteTestId) {
     const prereq = allTests.find((t) => String(t.id) === String(test.prerequisiteTestId));
-    if (prereq && getEffectiveStatus(prereq, allTests) !== 'PASSED') {
+    if (prereq && getEffectiveStatus(prereq, allTests, autoPrereqLock) !== 'PASSED') {
       return 'LOCKED';
     }
   }
@@ -101,12 +102,14 @@ function getChecklistStats(test) {
 export default function CommissioningPanel({
   zones = [],
   tests = [],
+  toggles = [],
   activeUserId = 3,
   onRefresh,
   onToast,
 }) {
   const { user } = useAuth();
   const canControlEnergization = can(user, 'control:energization');
+  const autoPrereqLock = toggles.find((t) => t.toggleKey === 'E3_AUTO_PREREQ_LOCK')?.isEnabled ?? true;
   const testPacks = tests;
   const [selectedTestId, setSelectedTestId] = useState(null);
 
@@ -146,7 +149,7 @@ export default function CommissioningPanel({
   // Select first active test by default
   useEffect(() => {
     if (!selectedTestId && testPacks.length > 0) {
-      const firstActive = testPacks.find((t) => getEffectiveStatus(t, testPacks) === 'TESTING');
+      const firstActive = testPacks.find((t) => getEffectiveStatus(t, testPacks, autoPrereqLock) === 'TESTING');
       setSelectedTestId((firstActive || testPacks[0]).id);
     }
   }, [testPacks, selectedTestId]);
@@ -191,11 +194,11 @@ export default function CommissioningPanel({
     const hasPassedHv = zoneTests.some(
       (t) =>
         (t.triggersEnergized || t.triggersEnergization || t.isHvEnergization) &&
-        getEffectiveStatus(t, testPacks) === 'PASSED'
+        getEffectiveStatus(t, testPacks, autoPrereqLock) === 'PASSED'
     );
     if (hasPassedHv) return 'ENERGIZED';
 
-    const allPassed = zoneTests.every((t) => getEffectiveStatus(t, testPacks) === 'PASSED');
+    const allPassed = zoneTests.every((t) => getEffectiveStatus(t, testPacks, autoPrereqLock) === 'PASSED');
     if (allPassed) return 'PASSED';
 
     return 'TESTING';
@@ -214,7 +217,7 @@ export default function CommissioningPanel({
     let blocked = 0;
 
     testPacks.forEach((t) => {
-      const eff = getEffectiveStatus(t, testPacks);
+      const eff = getEffectiveStatus(t, testPacks, autoPrereqLock);
       if (eff === 'PASSED') passed += 1;
       else if (eff === 'BLOCKED') blocked += 1;
       else if (eff === 'TESTING') active += 1;
@@ -251,10 +254,10 @@ export default function CommissioningPanel({
       .filter((p) => {
         if (p.tests.length === 0) return false;
         if (quickFilter === 'IN_PROGRESS') {
-          return p.tests.some((t) => getEffectiveStatus(t, testPacks) === 'TESTING');
+          return p.tests.some((t) => getEffectiveStatus(t, testPacks, autoPrereqLock) === 'TESTING');
         }
         if (quickFilter === 'BLOCKED') {
-          return p.tests.some((t) => getEffectiveStatus(t, testPacks) === 'BLOCKED');
+          return p.tests.some((t) => getEffectiveStatus(t, testPacks, autoPrereqLock) === 'BLOCKED');
         }
         return true;
       });
@@ -270,7 +273,7 @@ export default function CommissioningPanel({
     [zones, selectedTest]
   );
 
-  const selectedStatus = selectedTest ? getEffectiveStatus(selectedTest, testPacks) : null;
+  const selectedStatus = selectedTest ? getEffectiveStatus(selectedTest, testPacks, autoPrereqLock) : null;
   const selectedChecklist = selectedTest ? getChecklistStats(selectedTest) : null;
   const selectedOpenSnags = selectedTest
     ? (selectedTest.snags || []).filter((s) => (s.status || 'OPEN').toUpperCase() !== 'CLOSED')
@@ -348,7 +351,11 @@ export default function CommissioningPanel({
     if (!canSignOffPass) return;
     setBusyAction(true);
     try {
-      if (selectedTest.status === 'READY') {
+      if (
+        selectedTest.status === 'READY' ||
+        selectedTest.status === 'LOCKED' ||
+        selectedTest.status === 'PENDING'
+      ) {
         await apiRequest(`/tc/tests/${selectedTest.id}/start`, {
           method: 'POST',
           userId: activeUserId,
