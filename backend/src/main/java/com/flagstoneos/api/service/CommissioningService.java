@@ -2,6 +2,7 @@ package com.flagstoneos.api.service;
 
 import com.flagstoneos.api.domain.*;
 import com.flagstoneos.api.dto.*;
+import com.flagstoneos.api.exception.GateBlockedException;
 import com.flagstoneos.api.exception.InsufficientAuthorityException;
 import com.flagstoneos.api.exception.PrerequisiteLockedException;
 import com.flagstoneos.api.exception.ResourceNotFoundException;
@@ -213,7 +214,7 @@ public class CommissioningService {
             throw new IllegalStateException("Test " + test.getTestCode() + " must be IN_PROGRESS to complete");
         }
 
-        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergization())) {
+        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergized())) {
             boolean hasActivePermit = permitRepository.findAll().stream()
                     .anyMatch(p -> test.getZoneId().equals(p.getZoneId()) && "ACTIVE".equalsIgnoreCase(p.getStatus()));
             if (hasActivePermit) {
@@ -246,7 +247,7 @@ public class CommissioningService {
         test.setUpdatedAt(now);
         TcTestPack saved = testPackRepository.save(test);
 
-        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergization())) {
+        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergized())) {
             boolean hasActivePermit = permitRepository.findAll().stream()
                     .anyMatch(p -> test.getZoneId().equals(p.getZoneId()) && "ACTIVE".equalsIgnoreCase(p.getStatus()));
             if (hasActivePermit) {
