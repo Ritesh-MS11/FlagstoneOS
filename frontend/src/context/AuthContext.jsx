@@ -82,10 +82,6 @@ export function AuthProvider({ children }) {
         sessionStorage.setItem('flagstone_token', payload.token);
         sessionStorage.setItem('flagstone_user', JSON.stringify(payload.user));
         setUser(payload.user);
-      } else if (type === 'LOGOUT') {
-        sessionStorage.removeItem('flagstone_token');
-        sessionStorage.removeItem('flagstone_user');
-        setUser(null);
       }
     };
 
@@ -117,11 +113,6 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('flagstone_token');
     localStorage.removeItem('flagstone_user');
     setUser(null);
-    if (typeof BroadcastChannel !== 'undefined') {
-      const channel = new BroadcastChannel('flagstone_auth');
-      channel.postMessage({ type: 'LOGOUT' });
-      channel.close();
-    }
   };
 
   return (
