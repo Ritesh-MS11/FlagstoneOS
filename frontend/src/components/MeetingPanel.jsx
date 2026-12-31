@@ -541,8 +541,8 @@ export default function MeetingPanel({
     }
     w.document.write(`<!doctype html><html><head><title>FlagstoneOS MoM Report - ${esc(scopeLabel)}</title>
       <style>
-        @page { size: landscape; margin: 12mm; }
-        body { font-family: Inter, Arial, sans-serif; color: #0f172a; font-size: 10px; }
+        @page { size: landscape; margin: 0; }
+        body { font-family: Inter, Arial, sans-serif; color: #0f172a; font-size: 10px; padding: 12mm; }
         h1 { font-size: 16px; margin: 0 0 4px; }
         .meta { color: #475569; margin-bottom: 12px; font-size: 11px; }
         table { width: 100%; border-collapse: collapse; }
