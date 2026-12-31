@@ -32,6 +32,7 @@ public class CommissioningService {
     private final UserRepository userRepository;
     private final AutomationToggleRepository toggleRepository;
     private final GovernanceAuditRepository auditRepository;
+    private final WorkPermitRepository permitRepository;
 
     public CommissioningService(
             TcTestPackRepository testPackRepository,
@@ -40,7 +41,8 @@ public class CommissioningService {
             ZoneRepository zoneRepository,
             UserRepository userRepository,
             AutomationToggleRepository toggleRepository,
-            GovernanceAuditRepository auditRepository
+            GovernanceAuditRepository auditRepository,
+            WorkPermitRepository permitRepository
     ) {
         this.testPackRepository = testPackRepository;
         this.checklistRepository = checklistRepository;
@@ -49,6 +51,7 @@ public class CommissioningService {
         this.userRepository = userRepository;
         this.toggleRepository = toggleRepository;
         this.auditRepository = auditRepository;
+        this.permitRepository = permitRepository;
     }
 
     @Transactional(readOnly = true)
@@ -210,6 +213,14 @@ public class CommissioningService {
             throw new IllegalStateException("Test " + test.getTestCode() + " must be IN_PROGRESS to complete");
         }
 
+        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergization())) {
+            boolean hasActivePermit = permitRepository.findAll().stream()
+                    .anyMatch(p -> test.getZoneId().equals(p.getZoneId()) && "ACTIVE".equalsIgnoreCase(p.getStatus()));
+            if (hasActivePermit) {
+                throw new GateBlockedException("Cannot energize zone: active PTW(s) open in this zone");
+            }
+        }
+
         if ("PASSED".equals(result)) {
             List<TcVerificationItem> unverified = checklistRepository
                     .findByTestPackIdAndIsMandatoryTrueAndIsVerifiedFalse(testId);
@@ -234,6 +245,14 @@ public class CommissioningService {
         test.setTestNotes(req.notes());
         test.setUpdatedAt(now);
         TcTestPack saved = testPackRepository.save(test);
+
+        if ("PASSED".equals(result) && Boolean.TRUE.equals(test.getTriggersEnergization())) {
+            boolean hasActivePermit = permitRepository.findAll().stream()
+                    .anyMatch(p -> test.getZoneId().equals(p.getZoneId()) && "ACTIVE".equalsIgnoreCase(p.getStatus()));
+            if (hasActivePermit) {
+                throw new GateBlockedException("Cannot energize zone: active PTW(s) open in this zone");
+            }
+        }
 
         if ("PASSED".equals(result)) {
             List<TcTestPack> downstream = testPackRepository.findByPrerequisiteTestId(testId);
