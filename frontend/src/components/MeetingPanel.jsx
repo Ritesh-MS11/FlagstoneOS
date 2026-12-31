@@ -434,11 +434,17 @@ export default function MeetingPanel({
     }
   };
 
-  const handleExportCsv = (scopeId) => {
+  const handleExportCsv = (scopeKey) => {
     setShowIoMenu(false);
     const exportList =
-      scopeId && scopeId !== 'ALL'
-        ? allPoints.filter((p) => String(p.meetingId) === String(scopeId))
+      scopeKey && scopeKey !== 'ALL'
+        ? allPoints.filter((p) => {
+            const meetingObj = meetings.find(
+              (m) => String(m.id) === String(p._meetingId ?? p.currentMeetingId ?? p.meetingId)
+            );
+            const rowScope = meetingObj?.scopeName || null;
+            return scopeKey === 'CORE' ? !rowScope : rowScope === scopeKey;
+          })
         : filteredPoints;
     const headers = [
       'Meeting Date',
@@ -488,9 +494,71 @@ export default function MeetingPanel({
     );
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = (scopeKey) => {
     setShowIoMenu(false);
-    window.print();
+    const exportList =
+      scopeKey && scopeKey !== 'ALL'
+        ? allPoints.filter((p) => {
+            const meetingObj = meetings.find(
+              (m) => String(m.id) === String(p._meetingId ?? p.currentMeetingId ?? p.meetingId)
+            );
+            const rowScope = meetingObj?.scopeName || null;
+            return scopeKey === 'CORE' ? !rowScope : rowScope === scopeKey;
+          })
+        : filteredPoints;
+
+    const scopeLabel =
+      scopeKey === 'CORE' ? 'All Underground Metro Meetings' : scopeKey || 'Master Register';
+
+    const esc = (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const rowsHtml = exportList
+      .map(
+        (p) => `<tr>
+          <td>${esc(p._meetingDate)}</td>
+          <td>${esc(p._meetingNo)}</td>
+          <td>${esc(p._subject)}</td>
+          <td>${esc(p._type)}</td>
+          <td>${esc(p._topic)}</td>
+          <td>${esc(p._slNo)}</td>
+          <td>${esc(p._description)}</td>
+          <td>${esc(p._leadPerson)}</td>
+          <td>${esc(p._actualTargetDate)}</td>
+          <td>${esc(p._pendingWith)}</td>
+          <td>${esc(p._status)}</td>
+        </tr>`
+      )
+      .join('');
+
+    const w = window.open('', '_blank', 'width=1200,height=800');
+    if (!w) {
+      window.print();
+      return;
+    }
+    w.document.write(`<!doctype html><html><head><title>FlagstoneOS MoM Report - ${esc(scopeLabel)}</title>
+      <style>
+        @page { size: landscape; margin: 12mm; }
+        body { font-family: Inter, Arial, sans-serif; color: #0f172a; font-size: 10px; }
+        h1 { font-size: 16px; margin: 0 0 4px; }
+        .meta { color: #475569; margin-bottom: 12px; font-size: 11px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; }
+        th { background: #f1f5f9; font-weight: 700; font-size: 9px; text-transform: uppercase; }
+      </style></head><body>
+      <h1>FlagstoneOS — Official MoM Report</h1>
+      <div class="meta">Scope: <strong>${esc(scopeLabel)}</strong> &bull; Total Points: <strong>${exportList.length}</strong> &bull; Generated: ${new Date().toLocaleString()}</div>
+      <table><thead><tr>
+        <th>Date</th><th>Meeting No</th><th>Subject</th><th>Type</th><th>Topic</th><th>SL</th>
+        <th>Description</th><th>Lead</th><th>Target Date</th><th>Pending With</th><th>Status</th>
+      </tr></thead><tbody>${rowsHtml}</tbody></table>
+      </body></html>`);
+    w.document.close();
+    w.focus();
+    w.print();
   };
 
   const sortIndicator = (key) => {
@@ -707,7 +775,7 @@ export default function MeetingPanel({
                   type="button"
                   onClick={() => {
                     setShowIoMenu(false);
-                    setExportScopeId(selectedMeeting?.id ? String(selectedMeeting.id) : 'ALL');
+                    setExportScopeId(activeScope || 'CORE');
                     setExportPrompt('csv');
                   }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
@@ -719,7 +787,7 @@ export default function MeetingPanel({
                   type="button"
                   onClick={() => {
                     setShowIoMenu(false);
-                    setExportScopeId(selectedMeeting?.id ? String(selectedMeeting.id) : 'ALL');
+                    setExportScopeId(activeScope || 'CORE');
                     setExportPrompt('pdf');
                   }}
                   className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 cursor-pointer"
@@ -1205,10 +1273,10 @@ export default function MeetingPanel({
               onChange={(e) => setExportScopeId(e.target.value)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white text-slate-800"
             >
-              <option value="ALL">All Meetings (Master Register)</option>
-              {meetings.map((m) => (
-                <option key={m.id} value={String(m.id)}>
-                  {m.title} · {m.meetingDate}
+              <option value="CORE">All Underground Metro Meetings</option>
+              {[...new Set(meetings.map((m) => m.scopeName).filter(Boolean))].map((sName) => (
+                <option key={sName} value={sName}>
+                  {sName}
                 </option>
               ))}
             </select>
@@ -1226,7 +1294,7 @@ export default function MeetingPanel({
                   const fmt = exportPrompt;
                   setExportPrompt(null);
                   if (fmt === 'csv') handleExportCsv(exportScopeId);
-                  else setTimeout(() => handleExportPdf(), 100);
+                  else setTimeout(() => handleExportPdf(exportScopeId), 100);
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
               >
