@@ -534,12 +534,22 @@ export default function MeetingPanel({
       )
       .join('');
 
-    const w = window.open('', '_blank', 'width=1200,height=800');
-    if (!w) {
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc) {
+      document.body.removeChild(iframe);
       window.print();
       return;
     }
-    w.document.write(`<!doctype html><html><head><title>FlagstoneOS MoM Report - ${esc(scopeLabel)}</title>
+    doc.open();
+    doc.write(`<!doctype html><html><head><title>FlagstoneOS MoM Report - ${esc(scopeLabel)}</title>
       <style>
         @page { size: landscape; margin: 0; }
         body { font-family: Inter, Arial, sans-serif; color: #0f172a; font-size: 10px; padding: 12mm; }
@@ -556,9 +566,12 @@ export default function MeetingPanel({
         <th>Description</th><th>Lead</th><th>Target Date</th><th>Pending With</th><th>Status</th>
       </tr></thead><tbody>${rowsHtml}</tbody></table>
       </body></html>`);
-    w.document.close();
-    w.focus();
-    w.print();
+    doc.close();
+    iframe.contentWindow.focus();
+    iframe.contentWindow.print();
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 1000);
   };
 
   const sortIndicator = (key) => {
